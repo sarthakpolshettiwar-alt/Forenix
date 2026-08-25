@@ -141,7 +141,7 @@ def dashboard():
 @app.route('/email-forensic')
 @login_required
 def email_forensic():
-    return render_template('email_forensic.html')
+    return redirect(url_for('email_forensics.upload'))
 
 def validate_file_signature(file_storage, expected_signature):
     file_storage.seek(0)

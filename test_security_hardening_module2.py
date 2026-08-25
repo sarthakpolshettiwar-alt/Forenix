@@ -20,34 +20,32 @@ from werkzeug.security import generate_password_hash
 TEST_DB = "test_security_module2.db"
 
 import database
-
-original_get_db_connection = database.get_db_connection
-original_db_name = database.DB_NAME
+from app import app
+from database import setup_database, create_user, get_db_connection
 
 def get_test_db_connection():
     conn = sqlite3.connect(TEST_DB)
     conn.row_factory = sqlite3.Row
     return conn
 
-database.get_db_connection = get_test_db_connection
-database.DB_NAME = TEST_DB
-
-from app import app
-from database import setup_database, create_user, get_db_connection
-
 
 class TestModule2SecurityHardening(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.original_get_db_connection = database.get_db_connection
+        cls.original_db_name = database.DB_NAME
+        database.get_db_connection = get_test_db_connection
+        database.DB_NAME = TEST_DB
+
         app.config['TESTING'] = True
         app.config['WTF_CSRF_ENABLED'] = False
         app.config['SERVER_NAME'] = 'localhost'
 
     @classmethod
     def tearDownClass(cls):
-        database.get_db_connection = original_get_db_connection
-        database.DB_NAME = original_db_name
+        database.get_db_connection = cls.original_get_db_connection
+        database.DB_NAME = cls.original_db_name
 
     def setUp(self):
         if os.path.exists(TEST_DB):

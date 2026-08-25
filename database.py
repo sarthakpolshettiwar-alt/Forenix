@@ -2,7 +2,7 @@ import sqlite3
 import os
 import datetime
 import math
-from typing import List
+from typing import List, Optional
 from usbstor_parser import UsbDevice
 
 DB_NAME = "usb_forensics.db"
