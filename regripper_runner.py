@@ -3,19 +3,36 @@ import subprocess
 import os
 import sys
 
-def run_regripper(hive_path, plugin, rip_path="tools/regripper/rip.exe"):
-    rip_path = os.environ.get('REGRIPPER_PATH', rip_path)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_RIP_PATH = os.path.join(BASE_DIR, "tools", "regripper", "rip.exe")
+
+def run_regripper(hive_path, plugin, rip_path=None):
+    env_rip_path = os.environ.get('REGRIPPER_PATH')
+    if env_rip_path:
+        rip_path = env_rip_path
+    elif rip_path is None:
+        rip_path = DEFAULT_RIP_PATH
+    elif not os.path.isabs(rip_path):
+        # If relative path passed, try current cwd first, then relative to BASE_DIR
+        if not os.path.exists(rip_path):
+            candidate = os.path.join(BASE_DIR, rip_path)
+            if os.path.exists(candidate):
+                rip_path = candidate
+
+    hive_path = os.path.abspath(hive_path)
     if not os.path.exists(hive_path):
         raise FileNotFoundError(f"Registry hive not found: {hive_path}")
     
+    rip_path = os.path.abspath(rip_path)
     if not os.path.exists(rip_path):
         raise FileNotFoundError(f"RegRipper executable not found: {rip_path}")
 
     cmd = [rip_path, "-r", hive_path, "-p", plugin]
+    rip_dir = os.path.dirname(rip_path)
     
     try:
-        # Run RegRipper and capture output
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', check=False)
+        # Run RegRipper and capture output, executing in RegRipper directory so plugins are found
+        result = subprocess.run(cmd, cwd=rip_dir, capture_output=True, text=True, encoding='utf-8', errors='replace', check=False)
         
         # rip.exe might return non-zero exit codes even on success depending on the plugin, 
         # but we should check if there's any critical error output.

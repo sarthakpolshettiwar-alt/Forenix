@@ -21,33 +21,93 @@
     </div>
 </div>
 
-<!-- Upload Card -->
-<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 mb-8">
-    <form action="{{ url_for('email_forensics.analyze') }}" method="POST" enctype="multipart/form-data" id="uploadForm">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+<!-- Upload & Sidebar Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8 items-start">
+    <!-- Primary Upload Form Card -->
+    <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
+        <form action="{{ url_for('email_forensics.analyze') }}" method="POST" enctype="multipart/form-data" id="uploadForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 
-        <div class="border-2 border-dashed border-gray-300 hover:border-brand rounded-2xl p-10 text-center transition-colors bg-gray-50/50 hover:bg-brand/5 cursor-pointer relative" id="dropZone">
-            <input type="file" name="email_file" id="emailFile" accept=".eml,.msg" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(this)"/>
-            
-            <div class="w-16 h-16 rounded-full bg-brand/10 text-brand flex items-center justify-center mx-auto mb-4">
-                <i data-feather="upload-cloud" class="w-8 h-8"></i>
+            <div class="border-2 border-dashed border-gray-300 hover:border-brand rounded-2xl p-10 text-center transition-colors bg-gray-50/50 hover:bg-brand/5 cursor-pointer relative" id="dropZone">
+                <input type="file" name="email_file" id="emailFile" accept=".eml,.msg" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(this)"/>
+                
+                <div class="w-16 h-16 rounded-full bg-brand/10 text-brand flex items-center justify-center mx-auto mb-4">
+                    <i data-feather="upload-cloud" class="w-8 h-8"></i>
+                </div>
+                
+                <h3 class="text-lg font-semibold text-gray-900 mb-1" id="fileSelectTitle">Click to upload or drag & drop email file</h3>
+                <p class="text-xs text-gray-500 mb-4" id="fileSelectDesc">Supports RFC 822 / 2822 (.eml) and Microsoft Outlook (.msg) files (Max 100MB)</p>
+
+                <div id="selectedFileName" class="hidden items-center justify-center gap-2 text-sm font-medium text-brand bg-brand/10 py-2 px-4 rounded-lg inline-flex">
+                    <i data-feather="file-text" class="w-4 h-4"></i>
+                    <span id="fileNameText">Selected File</span>
+                </div>
             </div>
-            
-            <h3 class="text-lg font-semibold text-gray-900 mb-1" id="fileSelectTitle">Click to upload or drag & drop email file</h3>
-            <p class="text-xs text-gray-500 mb-4" id="fileSelectDesc">Supports RFC 822 / 2822 (.eml) and Microsoft Outlook (.msg) files (Max 100MB)</p>
 
-            <div id="selectedFileName" class="hidden items-center justify-center gap-2 text-sm font-medium text-brand bg-brand/10 py-2 px-4 rounded-lg inline-flex">
-                <i data-feather="file-text" class="w-4 h-4"></i>
-                <span id="fileNameText">Selected File</span>
+            <div class="mt-6 flex justify-end">
+                <button type="submit" class="bg-brand hover:bg-brand-hover text-white font-medium px-6 py-3 rounded-xl transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50" id="submitBtn">
+                    <i data-feather="search" class="w-4 h-4"></i> Run Forensic Analysis
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Secondary Utilities Sidebar -->
+    <div class="lg:col-span-1 space-y-4">
+        <div>
+            <div class="flex items-center gap-2 mb-2 px-1">
+                <i data-feather="shield" class="w-4 h-4 text-gray-400"></i>
+                <h2 class="text-xs font-bold uppercase tracking-wider text-gray-500">More Security Checks</h2>
+            </div>
+
+            <!-- Standalone Personal Security Utility Card -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-start gap-3 mb-3">
+                        <div class="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center flex-shrink-0">
+                            <i data-feather="shield" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-gray-900 leading-snug">Check My Email Exposure</h3>
+                            <span class="inline-block text-[11px] font-medium text-gray-400">Personal Security Utility</span>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-gray-600 leading-relaxed mb-4">
+                        Check whether your own account email has appeared in a known data breach, using the free Have I Been Pwned service.
+                    </p>
+
+                    <div class="bg-gray-50 border border-gray-100 rounded-xl p-3 mb-5">
+                        <div class="flex items-start gap-2">
+                            <i data-feather="info" class="w-3.5 h-3.5 text-gray-400 flex-shrink-0 mt-0.5"></i>
+                            <p class="text-[11px] text-gray-500 leading-normal">
+                                This opens haveibeenpwned.com in a new tab and copies your email to your clipboard — nothing is sent from Forenix's servers.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <button type="button"
+                            id="checkExposureBtn"
+                            data-email="{{ current_user.email if current_user and current_user.email else '' }}"
+                            onclick="checkEmailExposure(this)"
+                            class="w-full bg-gray-900 hover:bg-black text-white text-xs font-semibold py-2.5 px-4 rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2 group">
+                        <span>Check My Email</span>
+                        <i data-feather="external-link" class="w-3.5 h-3.5 text-gray-400 group-hover:text-white transition-colors"></i>
+                    </button>
+
+                    <!-- Inline Confirmation Notice -->
+                    <div id="exposureCopyNotice" class="hidden mt-3 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start gap-2">
+                        <i data-feather="check-circle" class="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5"></i>
+                        <p class="text-[11px] text-emerald-800 leading-snug">
+                            Email copied — paste it into the search box on the page that just opened
+                        </p>
+                    </div>
+                </div>
             </div>
         </div>
-
-        <div class="mt-6 flex justify-end">
-            <button type="submit" class="bg-brand hover:bg-brand-hover text-white font-medium px-6 py-3 rounded-xl transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50" id="submitBtn">
-                <i data-feather="search" class="w-4 h-4"></i> Run Forensic Analysis
-            </button>
-        </div>
-    </form>
+    </div>
 </div>
 
 <!-- Past Analysis History -->
@@ -91,7 +151,7 @@
                             </span>
                         {% elif item.risk_band == 'Medium Risk' %}
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
-                                <i data-feather="info" class="w-3 h-3"></i> Medium Risk
+                                <i data-feather="info" class="w-3.5 h-3.5"></i> Medium Risk
                             </span>
                         {% else %}
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
@@ -127,6 +187,44 @@
             document.getElementById('selectedFileName').classList.add('inline-flex');
             document.getElementById('fileSelectTitle').textContent = "File Selected";
             document.getElementById('fileSelectDesc').textContent = "Click submit button below to analyze";
+        }
+    }
+
+    function checkEmailExposure(button) {
+        const userEmail = button.getAttribute('data-email') || '';
+
+        // Copy user's email to clipboard via Clipboard API with fallback
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(userEmail).catch(function() {
+                fallbackCopyEmail(userEmail);
+            });
+        } else {
+            fallbackCopyEmail(userEmail);
+        }
+
+        // Open Have I Been Pwned in a new browser tab without query parameters
+        window.open('https://haveibeenpwned.com', '_blank', 'noopener,noreferrer');
+
+        // Display inline confirmation
+        const notice = document.getElementById('exposureCopyNotice');
+        if (notice) {
+            notice.classList.remove('hidden');
+            if (window.feather) {
+                feather.replace();
+            }
+        }
+    }
+
+    function fallbackCopyEmail(text) {
+        try {
+            const tempInput = document.createElement('input');
+            tempInput.setAttribute('value', text);
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+        } catch (e) {
+            console.error('Fallback copy failed', e);
         }
     }
 </script>

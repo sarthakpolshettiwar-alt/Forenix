@@ -18,31 +18,35 @@
                         background: '#f3f4f6'
                     },
                     fontFamily: {
-                        sans: ['Inter', 'sans-serif']
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                        serif: ['"Playfair Display"', 'Georgia', 'serif']
                     }
                 }
             }
         }
     </script>
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600;1,700&display=swap" rel="stylesheet">
+    {% block extra_head %}{% endblock %}
 </head>
-<body class="bg-background font-sans text-gray-800 antialiased min-h-screen flex flex-col items-center justify-center py-10 px-4">
+<body class="bg-[#f0f2f5] font-sans text-gray-800 antialiased min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
     
-    <div class="w-full max-w-[420px]">
+    <div class="w-full {% block container_class %}max-w-[420px]{% endblock %}">
         <!-- Flash Messages -->
+        {% block flash_messages %}
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 <div class="mb-4 space-y-2">
                     {% for category, message in messages %}
-                        <div class="p-3 rounded-lg text-sm shadow-sm transition-opacity {% if category == 'error' %}bg-red-50 text-red-600 border border-red-200{% else %}bg-green-50 text-green-700 border border-green-200{% endif %}">
+                        <div class="p-3 rounded-xl text-sm shadow-sm transition-opacity {% if category == 'error' %}bg-red-50 text-red-600 border border-red-200{% else %}bg-green-50 text-green-700 border border-green-200{% endif %}">
                             {{ message }}
                         </div>
                     {% endfor %}
                 </div>
             {% endif %}
         {% endwith %}
+        {% endblock %}
 
         {% block content %}{% endblock %}
     </div>
@@ -52,5 +56,6 @@
     <script>
       feather.replace()
     </script>
+    {% block extra_scripts %}{% endblock %}
 </body>
 </html>

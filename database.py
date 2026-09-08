@@ -8,8 +8,10 @@ from usbstor_parser import UsbDevice
 DB_NAME = "usb_forensics.db"
 SCHEMA_FILE = "schema.sql"
 
-def get_db_connection():
-    conn = sqlite3.connect(DB_NAME)
+def get_db_connection(db_path: Optional[str] = None):
+    if db_path is None:
+        db_path = DB_NAME
+    conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -50,9 +52,9 @@ def insert_usb_devices(devices: List[UsbDevice], source_hive: str, db_path: str 
         if result:
             cursor.execute("""
                 UPDATE USB_Device 
-                SET last_write_time = ?
+                SET last_write_time = ?, vendor = ?, product = ?, revision = ?, friendly_name = ?, parent_id_prefix = ?
                 WHERE serial_number = ? AND source_hive = ?
-            """, (device.last_write_time, device.serial_number, source_hive))
+            """, (device.last_write_time, device.vendor, device.product, device.revision, device.friendly_name, device.parent_id_prefix, device.serial_number, source_hive))
         else:
             cursor.execute("""
                 INSERT INTO USB_Device (
@@ -68,9 +70,9 @@ def insert_usb_devices(devices: List[UsbDevice], source_hive: str, db_path: str 
     conn.commit()
     conn.close()
 
-def get_all_devices(db_path: str = DB_NAME):
+def get_all_devices(db_path: Optional[str] = None):
     """Retrieve all stored USB devices from the database."""
-    conn = get_db_connection()
+    conn = get_db_connection(db_path)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM USB_Device")
     rows = cursor.fetchall()

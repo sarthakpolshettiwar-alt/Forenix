@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'default-dev-key')
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(minutes=30)
+app.config['TEMPLATES_AUTO_RELOAD'] = True
 
 # Security Cookie Config
 app.config['SESSION_COOKIE_HTTPONLY'] = True
@@ -48,6 +49,23 @@ app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024
 UPLOAD_FOLDER = os.path.join(app.root_path, 'uploads', 'tmp')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+
+def cleanup_stale_upload_cache(upload_folder, max_age_seconds=86400):
+    """Clean up stale temporary upload files and cached results older than max_age_seconds (default 24h)."""
+    if not os.path.exists(upload_folder):
+        return
+    import time
+    now = time.time()
+    for item in os.listdir(upload_folder):
+        item_path = os.path.join(upload_folder, item)
+        if os.path.isfile(item_path):
+            try:
+                if now - os.path.getmtime(item_path) > max_age_seconds:
+                    os.remove(item_path)
+            except Exception:
+                pass
+
+cleanup_stale_upload_cache(UPLOAD_FOLDER)
 
 # Rate Limiter
 def get_limiter_key():

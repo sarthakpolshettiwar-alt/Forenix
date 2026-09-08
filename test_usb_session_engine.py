@@ -174,5 +174,63 @@ class TestUsbSessionEngine(unittest.TestCase):
         self.assertTrue(os.path.exists(pdf_out))
         self.assertGreater(os.path.getsize(pdf_out), 1000)
 
+    def test_full_pipeline_multi_device_session_and_analytics(self):
+        from usbstor_parser import parse_usbstor_output
+        from tools.summary_service import InvestigationSummaryService
+        from tools.event_parser import correlate_events_with_devices
+
+        raw_hive_output = """Disk&Ven_SanDisk&Prod_Cruzer_Blade&Rev_1.00 [2026-08-15 07:37:09]
+  S/N: 4C530000011127110584&0 [2026-08-28 14:36:51Z]
+  Device Parameters LastWrite: [2026-08-15 07:37:10Z]
+  Properties LastWrite       : [2026-08-15 07:37:10Z]
+    FriendlyName          : SanDisk Cruzer Blade USB Device
+    First InstallDate     : 2026-08-15 07:37:09Z
+    InstallDate            : 2026-08-15 07:37:09Z
+    Last Arrival          : 2026-08-28 14:36:51Z
+    Last Removal          : 2026-08-28 15:06:23Z
+  S/N: 4C531001470204115282&0 [2026-04-15 13:46:43Z]
+  Device Parameters LastWrite: [2026-04-15 13:46:43Z]
+  Properties LastWrite       : [2026-04-15 13:46:43Z]
+    FriendlyName          : SanDisk Cruzer Blade USB Device
+    First InstallDate     : 2026-04-15 13:46:43Z
+    InstallDate            : 2026-04-15 13:46:43Z
+    Last Arrival          : 2026-04-15 13:47:33Z"""
+
+        devices = parse_usbstor_output(raw_hive_output)
+        self.assertEqual(len(devices), 2)
+
+        raw_events = [
+            {
+                'timestamp': '2026-08-15 13:07:09 IST',
+                'event_id': '400',
+                'device_path': r'USBSTOR\Disk&Ven_SanDisk&Prod_Cruzer_Blade&Rev_1.00\4C530000011127110584&0',
+                'serial_number': '4C530000011127110584'
+            },
+            {
+                'timestamp': '2026-08-15 13:17:46 IST',
+                'event_id': '1010',
+                'device_path': r'USBSTOR\Disk&Ven_SanDisk&Prod_Cruzer_Blade&Rev_1.00\4C530000011127110584&0',
+                'serial_number': '4C530000011127110584'
+            }
+        ]
+
+        correlated_events = correlate_events_with_devices(raw_events, devices)
+        correlator = UsbSessionCorrelator()
+        sessions = correlator.correlate(devices, correlated_events)
+
+        session_serials = set(s.serial_number for s in sessions)
+        self.assertIn("4C530000011127110584", session_serials)
+        self.assertIn("4C531001470204115282", session_serials)
+        self.assertEqual(len(sessions), 2)
+
+        analytics = UsbAnalyticsService.calculate_analytics(sessions, devices)
+        self.assertEqual(analytics['total_devices'], 2)
+        self.assertEqual(analytics['total_sessions'], 2)
+
+        summary = InvestigationSummaryService.generate_summary(analytics, sessions, devices)
+        self.assertEqual(summary['total_devices'], 2)
+        self.assertEqual(summary['total_sessions'], 2)
+        self.assertIn("2 unique devices", summary['case_summary_text'])
+
 if __name__ == '__main__':
     unittest.main()
