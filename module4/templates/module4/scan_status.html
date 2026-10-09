@@ -1,0 +1,256 @@
+{% extends "app_base.html" %}
+{% block title %}Scan Status - {{ scan.original_filename }} - Forenix{% endblock %}
+
+{% block content %}
+<div class="mb-8">
+    <div class="flex items-center gap-3 text-sm text-gray-500 mb-2">
+        <a href="{{ url_for('dashboard') }}" class="hover:text-brand transition-colors flex items-center gap-1">
+            <i data-feather="arrow-left" class="w-4 h-4"></i> Dashboard
+        </a>
+        <i data-feather="chevron-right" class="w-4 h-4"></i>
+        <a href="{{ url_for('module4.upload') }}" class="hover:text-red-600 transition-colors">Malware Analysis</a>
+        <i data-feather="chevron-right" class="w-4 h-4"></i>
+        <span class="text-gray-900 font-medium">Scan Telemetry</span>
+    </div>
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900 mb-1 flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-600 flex-shrink-0">
+                    <i data-feather="activity" class="w-5 h-5"></i>
+                </div>
+                Scan Status & Telemetry
+            </h1>
+            <p class="text-sm text-gray-500">
+                Sample: <strong class="text-gray-900 font-mono">{{ scan.original_filename }}</strong> &bull; Scan ID: <code class="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded">{{ scan.scan_id }}</code>
+            </p>
+        </div>
+
+        <div class="flex items-center gap-2">
+            {% if scan.scan_status == 'COMPLETED' %}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-green-100 text-green-800">
+                <i data-feather="check-circle" class="w-4 h-4 text-green-600"></i> Analysis Completed
+            </span>
+            <a href="{{ url_for('module4.result', scan_id=scan.scan_id) }}" class="inline-flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm">
+                View Dossier <i data-feather="arrow-right" class="w-3.5 h-3.5"></i>
+            </a>
+            {% elif scan.scan_status == 'FAILED' %}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                <i data-feather="alert-octagon" class="w-4 h-4 text-red-600"></i> Analysis Failed
+            </span>
+            {% else %}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 animate-pulse">
+                <i data-feather="loader" class="w-4 h-4 animate-spin text-blue-600"></i> Processing Sample...
+            </span>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Main Status Card -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between border-b border-gray-100 pb-4 mb-6">
+        <div>
+            <h2 class="text-lg font-bold text-gray-900">Analysis Lifecycle Pipeline</h2>
+            <p class="text-xs text-gray-500 mt-0.5">Real static inspection checkpoints derived from active analyzer telemetry.</p>
+        </div>
+        <div class="text-right text-xs text-gray-400">
+            <div>Started: <span class="font-mono text-gray-700">{{ scan.started_at_utc.replace('T', ' ')[:19] }} UTC</span></div>
+            {% if scan.completed_at_utc %}
+            <div>Finished: <span class="font-mono text-gray-700">{{ scan.completed_at_utc.replace('T', ' ')[:19] }} UTC</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Error Banner if failed -->
+    {% if scan.scan_status == 'FAILED' %}
+    <div class="p-4 mb-6 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
+        <i data-feather="alert-triangle" class="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5"></i>
+        <div>
+            <h3 class="text-sm font-bold text-red-900">Investigation Error</h3>
+            <p class="text-xs text-red-800 mt-0.5">{{ scan.error_message or "Module 4 encountered an unrecoverable parser error while inspecting this sample." }}</p>
+            <div class="mt-3">
+                <a href="{{ url_for('module4.upload') }}" class="inline-flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700">
+                    <i data-feather="refresh-cw" class="w-3.5 h-3.5"></i> Try Another Sample
+                </a>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Pipeline Stages Grid -->
+    {% set res = result or {} %}
+    {% set is_done = (scan.scan_status == 'COMPLETED') %}
+    <div class="space-y-3 font-mono text-xs">
+        
+        <!-- Stage 1: Intake -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between bg-green-50/50 border-green-200">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full bg-green-100 text-green-700 flex items-center justify-center font-bold text-xs">✓</div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">1. Secure Intake & Staging</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">Isolated staging, path traversal prevention, bounded byte allocation</span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-green-100 text-green-800 font-sans uppercase">Verified</span>
+        </div>
+
+        <!-- Stage 2: Hashes -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between bg-green-50/50 border-green-200">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full bg-green-100 text-green-700 flex items-center justify-center font-bold text-xs">✓</div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">2. Cryptographic Fingerprinting</span>
+                    <span class="text-gray-500 block text-[11px]">SHA-256: {{ scan.sha256[:20] }}... &bull; SHA-1 &bull; MD5</span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-green-100 text-green-800 font-sans uppercase">Computed</span>
+        </div>
+
+        <!-- Stage 3: Type & Structure -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between bg-green-50/50 border-green-200">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full bg-green-100 text-green-700 flex items-center justify-center font-bold text-xs">✓</div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">3. MIME & Magic Byte Validation</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">{{ scan.detected_file_type }} ({{ scan.detected_mime_type }})</span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-green-100 text-green-800 font-sans uppercase">Detected</span>
+        </div>
+
+        <!-- Stage 4: Shannon Entropy -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between {% if is_done %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200 text-gray-400{% endif %}">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full {% if is_done %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %} flex items-center justify-center font-bold text-xs">
+                    {% if is_done %}✓{% else %}4{% endif %}
+                </div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">4. Shannon Entropy Measurement</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">
+                        {% if res.entropy %}{{ res.entropy.entropy }} bits/byte &bull; {{ res.entropy.interpretation }}{% else %}Awaiting calculation{% endif %}
+                    </span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if is_done %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-600{% endif %} font-sans uppercase">
+                {% if is_done %}Calculated{% else %}Pending{% endif %}
+            </span>
+        </div>
+
+        <!-- Stage 5: Specialized Analyzers (PE / PDF / Office / Archive) -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between {% if is_done %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200 text-gray-400{% endif %}">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full {% if is_done %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %} flex items-center justify-center font-bold text-xs">
+                    {% if is_done %}✓{% else %}5{% endif %}
+                </div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">5. Format-Specific Structural Dissection</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">
+                        {% if res.pe and res.pe.is_pe %}PE32/PE32+ headers, sections, imports, APIs
+                        {% elif res.pdf and res.pdf.is_pdf %}PDF actions, JavaScript, embedded files, URIs
+                        {% elif res.office and res.office.is_office %}Office OOXML/OLE, VBA macros, relationships
+                        {% elif res.archive and res.archive.is_archive %}ZIP container unrolling, file tree
+                        {% else %}Static analysis performed for generic file format{% endif %}
+                    </span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if is_done %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-600{% endif %} font-sans uppercase">
+                {% if is_done %}Complete{% else %}Pending{% endif %}
+            </span>
+        </div>
+
+        <!-- Stage 6: YARA -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between {% if is_done %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200 text-gray-400{% endif %}">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full {% if is_done %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %} flex items-center justify-center font-bold text-xs">
+                    {% if is_done %}✓{% else %}6{% endif %}
+                </div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">6. YARA Static Pattern Inspection</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">
+                        {% if res.yara %}{{ res.yara.rules_matched }} rule match(es) from {{ res.yara.rules_loaded }} compiled rules{% else %}Pattern matching engine{% endif %}
+                    </span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if is_done %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-600{% endif %} font-sans uppercase">
+                {% if is_done %}Evaluated{% else %}Pending{% endif %}
+            </span>
+        </div>
+
+        <!-- Stage 7: IOC Extraction -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between {% if is_done %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200 text-gray-400{% endif %}">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full {% if is_done %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %} flex items-center justify-center font-bold text-xs">
+                    {% if is_done %}✓{% else %}7{% endif %}
+                </div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">7. Cross-Layer IOC Extraction & Normalization</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">
+                        {% if res.iocs %}{{ res.iocs.total_iocs }} indicator(s) deduplicated with provenance{% else %}Regex and structural extractors{% endif %}
+                    </span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if is_done %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-600{% endif %} font-sans uppercase">
+                {% if is_done %}Extracted{% else %}Pending{% endif %}
+            </span>
+        </div>
+
+        <!-- Stage 8: Threat Intel -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between {% if is_done %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200 text-gray-400{% endif %}">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full {% if is_done %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %} flex items-center justify-center font-bold text-xs">
+                    {% if is_done %}✓{% else %}8{% endif %}
+                </div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">8. Threat Intelligence Reputation Enrichment</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">
+                        {% if res.threat_intelligence %}{{ res.threat_intelligence.status }} &bull; Consensus: {{ res.threat_intelligence.verdict }}{% else %}Adapter lookups{% endif %}
+                    </span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if is_done %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-600{% endif %} font-sans uppercase">
+                {% if is_done %}Checked{% else %}Pending{% endif %}
+            </span>
+        </div>
+
+        <!-- Stage 9: Risk Engine -->
+        <div class="p-3.5 rounded-xl border flex items-center justify-between {% if is_done %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200 text-gray-400{% endif %}">
+            <div class="flex items-center gap-3">
+                <div class="w-6 h-6 rounded-full {% if is_done %}bg-green-100 text-green-700{% else %}bg-gray-200 text-gray-500{% endif %} flex items-center justify-center font-bold text-xs">
+                    {% if is_done %}✓{% else %}9{% endif %}
+                </div>
+                <div>
+                    <span class="font-bold text-gray-900 font-sans">9. Explainable Evidence Correlation & Risk Engine</span>
+                    <span class="text-gray-500 block text-[11px] font-sans">
+                        {% if res.risk_assessment %}Risk: {{ res.risk_assessment.score }}/100 &bull; Severity: {{ res.risk_assessment.severity }} &bull; Confidence: {{ res.risk_assessment.confidence }}{% else %}Scoring heuristics & audit trail{% endif %}
+                    </span>
+                </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if is_done %}bg-green-100 text-green-800{% else %}bg-gray-200 text-gray-600{% endif %} font-sans uppercase">
+                {% if is_done %}Scored{% else %}Pending{% endif %}
+            </span>
+        </div>
+
+    </div>
+
+    <!-- Final Actions -->
+    <div class="mt-8 pt-6 border-t border-gray-100 flex flex-wrap items-center justify-between gap-4">
+        <a href="{{ url_for('module4.upload') }}" class="text-xs font-semibold text-gray-600 hover:text-gray-900 flex items-center gap-1.5">
+            <i data-feather="arrow-left" class="w-4 h-4"></i> Upload Another File
+        </a>
+
+        {% if is_done %}
+        <div class="flex items-center gap-2">
+            <a href="{{ url_for('module4.report_pdf', scan_id=scan.scan_id) }}" class="px-3.5 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                <i data-feather="download" class="w-3.5 h-3.5"></i> PDF Report
+            </a>
+            <a href="{{ url_for('module4.report_json', scan_id=scan.scan_id) }}" class="px-3.5 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                <i data-feather="code" class="w-3.5 h-3.5"></i> JSON Export
+            </a>
+            <a href="{{ url_for('module4.result', scan_id=scan.scan_id) }}" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all">
+                Open Forensic Dossier <i data-feather="arrow-right" class="w-3.5 h-3.5"></i>
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

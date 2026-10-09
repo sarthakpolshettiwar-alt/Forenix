@@ -40,6 +40,12 @@
             <a href="{{ url_for('dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if request.endpoint == 'dashboard' %}bg-brand/10 text-brand{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
                 <i data-feather="grid" class="w-5 h-5"></i> Dashboard
             </a>
+            <a href="{{ url_for('deepfake_detection.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if 'deepfake' in request.endpoint %}bg-purple-50 text-purple-700{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
+                <i data-feather="video" class="w-5 h-5"></i> Deepfake Detection
+            </a>
+            <a href="{{ url_for('module4.upload') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if request.endpoint and ('module4' in request.endpoint or 'malware' in request.endpoint) %}bg-red-50 text-red-700{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
+                <i data-feather="shield" class="w-5 h-5"></i> Malware Analysis
+            </a>
             <a href="{{ url_for('settings.view_settings') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if 'settings' in request.endpoint %}bg-brand/10 text-brand{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
                 <i data-feather="settings" class="w-5 h-5"></i> Settings
             </a>

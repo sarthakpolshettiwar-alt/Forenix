@@ -12,6 +12,7 @@ def get_db_connection(db_path: Optional[str] = None):
     if db_path is None:
         db_path = DB_NAME
     conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -33,6 +34,13 @@ def setup_database(db_path: str = DB_NAME):
         cursor.execute("ALTER TABLE User ADD COLUMN profile_picture TEXT")
     if "notify_analysis_complete" not in columns:
         cursor.execute("ALTER TABLE User ADD COLUMN notify_analysis_complete BOOLEAN DEFAULT 1")
+
+    # Production Performance Indexes
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_login_attempts_email_ts ON Login_Attempts(email, timestamp)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_password_reset_email ON PasswordReset(email, used, expires_at)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_trusted_devices_user ON TrustedDevices(user_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_email_analyses_user ON email_analyses(user_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_deepfake_analyses_user ON deepfake_analyses(user_id)")
 
     conn.commit()
     conn.close()
@@ -151,10 +159,10 @@ def get_login_lockout_info(email, max_attempts=5, window_minutes=15):
         try:
             attempt_time = datetime.datetime.fromisoformat(str(ts_str).replace('Z', ''))
         except Exception:
-            attempt_time = datetime.datetime.utcnow()
+            attempt_time = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
     unlock_time = attempt_time + datetime.timedelta(minutes=window_minutes)
-    now_utc = datetime.datetime.utcnow()
+    now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
     remaining_seconds = (unlock_time - now_utc).total_seconds()
     remaining_minutes = math.ceil(remaining_seconds / 60)
@@ -305,6 +313,7 @@ def delete_user_account(user_id, email):
     conn.execute('DELETE FROM Login_Attempts WHERE email = ?', (email,))
     conn.execute('DELETE FROM PasswordReset WHERE email = ?', (email,))
     conn.execute('DELETE FROM email_analyses WHERE user_id = ?', (user_id,))
+    conn.execute('DELETE FROM deepfake_analyses WHERE user_id = ?', (user_id,))
     conn.execute('DELETE FROM User WHERE id = ?', (user_id,))
     conn.commit()
     conn.close()
@@ -358,6 +367,79 @@ def get_email_analyses_by_user(user_id: int) -> List[dict]:
     rows = conn.execute('SELECT * FROM email_analyses WHERE user_id = ? ORDER BY upload_timestamp DESC', (user_id,)).fetchall()
     conn.close()
     return [dict(row) for row in rows]
+
+
+def insert_deepfake_analysis(user_id: int, filename: str, verdict: str, fake_probability: float, face_count: int, full_result_json: str, db_path: Optional[str] = None) -> int:
+    """Inserts a new deepfake analysis record and returns the inserted row ID."""
+    if db_path is None:
+        db_path = DB_NAME
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS deepfake_analyses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            filename TEXT NOT NULL,
+            upload_timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            verdict TEXT NOT NULL,
+            fake_probability REAL NOT NULL,
+            face_count INTEGER NOT NULL,
+            full_result_json TEXT NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES User(id)
+        )
+    """)
+    cursor.execute("""
+        INSERT INTO deepfake_analyses (user_id, filename, verdict, fake_probability, face_count, full_result_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (user_id, filename, verdict, fake_probability, face_count, full_result_json))
+    analysis_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return analysis_id
+
+
+def get_deepfake_analysis_by_id(analysis_id: int, user_id: Optional[int] = None) -> Optional[dict]:
+    """Retrieves a specific deepfake analysis record by ID."""
+    conn = get_db_connection()
+    if user_id is not None:
+        row = conn.execute('SELECT * FROM deepfake_analyses WHERE id = ? AND user_id = ?', (analysis_id, user_id)).fetchone()
+    else:
+        row = conn.execute('SELECT * FROM deepfake_analyses WHERE id = ?', (analysis_id,)).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def get_deepfake_analyses_by_user(user_id: int) -> List[dict]:
+    """Retrieves all past deepfake analysis records for a user."""
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS deepfake_analyses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            filename TEXT NOT NULL,
+            upload_timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            verdict TEXT NOT NULL,
+            fake_probability REAL NOT NULL,
+            face_count INTEGER NOT NULL,
+            full_result_json TEXT NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES User(id)
+        )
+    """)
+    rows = conn.execute('SELECT * FROM deepfake_analyses WHERE user_id = ? ORDER BY upload_timestamp DESC', (user_id,)).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def delete_deepfake_analysis(analysis_id: int, user_id: int) -> bool:
+    """Deletes a deepfake analysis record owned by user_id."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM deepfake_analyses WHERE id = ? AND user_id = ?', (analysis_id, user_id))
+    affected = cursor.rowcount
+    conn.commit()
+    conn.close()
+    return affected > 0
+
 
 
 

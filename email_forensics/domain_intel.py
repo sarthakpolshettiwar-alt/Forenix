@@ -179,7 +179,7 @@ def parse_domain_structure(raw_domain_str: str) -> Optional[DomainBreakdown]:
         subdomain=extracted.subdomain,
         domain=extracted.domain,
         suffix=extracted.suffix,
-        registered_domain=extracted.registered_domain or f"{extracted.domain}.{extracted.suffix}"
+        registered_domain=getattr(extracted, 'top_domain_under_public_suffix', None) or getattr(extracted, 'registered_domain', None) or f"{extracted.domain}.{extracted.suffix}"
     )
 
 

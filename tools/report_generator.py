@@ -1,9 +1,16 @@
 import os
+import html
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from reportlab.lib.units import inch
+
+def esc(val) -> str:
+    """Safely escapes text for ReportLab XML/HTML Paragraph parsing."""
+    if val is None:
+        return ""
+    return html.escape(str(val))
 
 def generate_pdf_report(results, output_path, case_name="USB Forensic Analysis"):
     """
@@ -59,9 +66,9 @@ def generate_pdf_report(results, output_path, case_name="USB Forensic Analysis")
         
         for dev in results['devices']:
             dt_str = dev.last_write_time.strftime('%Y-%m-%d %H:%M:%S IST') if dev.last_write_time else "N/A"
-            name = Paragraph(dev.friendly_name or "Unknown", normal_style)
-            vendor_prod = Paragraph(f"{dev.vendor} / {dev.product}", normal_style)
-            data.append([name, vendor_prod, Paragraph(dev.serial_number, normal_style), Paragraph(dt_str, normal_style)])
+            name = Paragraph(esc(dev.friendly_name or "Unknown"), normal_style)
+            vendor_prod = Paragraph(f"{esc(dev.vendor)} / {esc(dev.product)}", normal_style)
+            data.append([name, vendor_prod, Paragraph(esc(dev.serial_number), normal_style), Paragraph(esc(dt_str), normal_style)])
             
         t = Table(data, colWidths=[1.5*inch, 2.0*inch, 2.2*inch, 1.3*inch])
         t.setStyle(TableStyle(base_table_style + [('BACKGROUND', (0, 1), (-1, -1), colors.white)]))
@@ -76,7 +83,7 @@ def generate_pdf_report(results, output_path, case_name="USB Forensic Analysis")
     if results.get('risks'):
         data = [[Paragraph("Device", normal_style), Paragraph("Flag Reason", normal_style), Paragraph("Risk Level", normal_style)]]
         for risk in results['risks']:
-            data.append([Paragraph(risk['device_name'], normal_style), Paragraph(risk['reason'], normal_style), Paragraph(risk['level'], normal_style)])
+            data.append([Paragraph(esc(risk.get('device_name', '')), normal_style), Paragraph(esc(risk.get('reason', '')), normal_style), Paragraph(esc(risk.get('level', '')), normal_style)])
             
         t = Table(data, colWidths=[1.8*inch, 4.2*inch, 1.0*inch])
         t_style = list(base_table_style)
@@ -118,12 +125,12 @@ def generate_pdf_report(results, output_path, case_name="USB Forensic Analysis")
         for sess in results['sessions']:
             s_dict = sess.to_dict() if hasattr(sess, 'to_dict') else sess
             session_table_data.append([
-                Paragraph(s_dict.get('session_id', ''), normal_style),
-                Paragraph(s_dict.get('device_name', ''), normal_style),
-                Paragraph(s_dict.get('status', ''), normal_style),
-                Paragraph(s_dict.get('duration_formatted', ''), normal_style),
-                Paragraph(s_dict.get('connected_timestamp') or 'N/A', normal_style),
-                Paragraph(s_dict.get('disconnected_timestamp') or 'N/A', normal_style)
+                Paragraph(esc(s_dict.get('session_id', '')), normal_style),
+                Paragraph(esc(s_dict.get('device_name', '')), normal_style),
+                Paragraph(esc(s_dict.get('status', '')), normal_style),
+                Paragraph(esc(s_dict.get('duration_formatted', '')), normal_style),
+                Paragraph(esc(s_dict.get('connected_timestamp') or 'N/A'), normal_style),
+                Paragraph(esc(s_dict.get('disconnected_timestamp') or 'N/A'), normal_style)
             ])
             
         st_t = Table(session_table_data, colWidths=[1.1*inch, 1.7*inch, 1.1*inch, 1.0*inch, 1.1*inch, 1.0*inch])
@@ -171,7 +178,7 @@ def generate_email_pdf_report(analysis_data, output_path, case_name="Email Foren
     from_addr = parsed_email.get('from_address', 'N/A')
     subject_txt = parsed_email.get('subject', '(No Subject)')
     
-    meta_p = Paragraph(f"<b>File:</b> {filename} &bull; <b>From:</b> {from_addr}<br/><b>Subject:</b> {subject_txt}", normal_style)
+    meta_p = Paragraph(f"<b>File:</b> {esc(filename)} &bull; <b>From:</b> {esc(from_addr)}<br/><b>Subject:</b> {esc(subject_txt)}", normal_style)
     elements.append(meta_p)
     elements.append(Spacer(1, 0.15 * inch))
 
@@ -194,7 +201,7 @@ def generate_email_pdf_report(analysis_data, output_path, case_name="Email Foren
         reason = risk_result.get('hard_flag_reason', 'Both SPF and DKIM authentication checks failed.')
         hard_banner = [
             [Paragraph("<b>CRITICAL HARD OVERRIDE FLAGGED &bull; LIKELY SPOOFED</b>", ParagraphStyle('HardWarnTitle', parent=normal_style, textColor=colors.HexColor('#991b1b'), fontSize=10, leading=12))],
-            [Paragraph(f"<b>Reason:</b> {reason}", ParagraphStyle('HardWarnDesc', parent=normal_style, textColor=colors.HexColor('#7f1d1d'), fontSize=8, leading=10))]
+            [Paragraph(f"<b>Reason:</b> {esc(reason)}", ParagraphStyle('HardWarnDesc', parent=normal_style, textColor=colors.HexColor('#7f1d1d'), fontSize=8, leading=10))]
         ]
         hb_table = Table(hard_banner, colWidths=[7.0*inch])
         hb_table.setStyle(TableStyle([
@@ -225,11 +232,11 @@ def generate_email_pdf_report(analysis_data, output_path, case_name="Email Foren
     if attachments_list:
         att_summary_data = [[Paragraph("Filename", normal_style), Paragraph("Size", normal_style), Paragraph("Claimed Ext", normal_style), Paragraph("Risk Assessment", normal_style)]]
         for att in attachments_list:
-            fn_p = Paragraph(f"<b>{att.get('filename', '')}</b>", normal_style)
+            fn_p = Paragraph(f"<b>{esc(att.get('filename', ''))}</b>", normal_style)
             sz_p = Paragraph(f"{att.get('size', 0)} bytes", normal_style)
-            ext_p = Paragraph(str(att.get('claimed_extension', '')), normal_style)
+            ext_p = Paragraph(esc(str(att.get('claimed_extension', ''))), normal_style)
             flg_str = "; ".join(att.get('flags', [])) or "Clean / Safe"
-            flgs_p = Paragraph(f"<b>{flg_str}</b>", normal_style)
+            flgs_p = Paragraph(f"<b>{esc(flg_str)}</b>", normal_style)
             att_summary_data.append([fn_p, sz_p, ext_p, flgs_p])
 
         att_sum_tbl = Table(att_summary_data, colWidths=[2.2*inch, 1.2*inch, 1.2*inch, 2.4*inch])
@@ -279,10 +286,10 @@ def generate_email_pdf_report(analysis_data, output_path, case_name="Email Foren
     # 2. Envelope & Header Summary
     elements.append(Paragraph("2. Email Envelope & Header Summary", h1_style))
     hdr_data = [
-        [Paragraph("From Display Name", normal_style), Paragraph(str(parsed_email.get('from_name') or 'N/A'), normal_style), Paragraph("From Address", normal_style), Paragraph(str(parsed_email.get('from_address') or 'N/A'), normal_style)],
-        [Paragraph("Recipient (To)", normal_style), Paragraph(str(parsed_email.get('to') or 'N/A'), normal_style), Paragraph("Subject", normal_style), Paragraph(str(parsed_email.get('subject') or 'N/A'), normal_style)],
-        [Paragraph("Return-Path", normal_style), Paragraph(str(parsed_email.get('return_path') or 'N/A'), normal_style), Paragraph("Reply-To", normal_style), Paragraph(str(parsed_email.get('reply_to') or 'N/A'), normal_style)],
-        [Paragraph("Date", normal_style), Paragraph(str(parsed_email.get('date') or 'N/A'), normal_style), Paragraph("Message-ID", normal_style), Paragraph(str(parsed_email.get('message_id') or 'N/A'), normal_style)],
+        [Paragraph("From Display Name", normal_style), Paragraph(esc(str(parsed_email.get('from_name') or 'N/A')), normal_style), Paragraph("From Address", normal_style), Paragraph(esc(str(parsed_email.get('from_address') or 'N/A')), normal_style)],
+        [Paragraph("Recipient (To)", normal_style), Paragraph(esc(str(parsed_email.get('to') or 'N/A')), normal_style), Paragraph("Subject", normal_style), Paragraph(esc(str(parsed_email.get('subject') or 'N/A')), normal_style)],
+        [Paragraph("Return-Path", normal_style), Paragraph(esc(str(parsed_email.get('return_path') or 'N/A')), normal_style), Paragraph("Reply-To", normal_style), Paragraph(esc(str(parsed_email.get('reply_to') or 'N/A')), normal_style)],
+        [Paragraph("Date", normal_style), Paragraph(esc(str(parsed_email.get('date') or 'N/A')), normal_style), Paragraph("Message-ID", normal_style), Paragraph(esc(str(parsed_email.get('message_id') or 'N/A')), normal_style)],
     ]
     hdr_table = Table(hdr_data, colWidths=[1.5*inch, 2.0*inch, 1.5*inch, 2.0*inch])
     hdr_table.setStyle(TableStyle(base_table_style))
@@ -373,7 +380,7 @@ def generate_email_pdf_report(analysis_data, output_path, case_name="Email Foren
     if hops:
         hop_data = [[Paragraph("#", normal_style), Paragraph("Raw Received Header String", normal_style)]]
         for idx, hop in enumerate(hops, start=1):
-            hop_data.append([Paragraph(str(idx), normal_style), Paragraph(hop, normal_style)])
+            hop_data.append([Paragraph(str(idx), normal_style), Paragraph(esc(hop), normal_style)])
 
         ht_table = Table(hop_data, colWidths=[0.5*inch, 6.5*inch])
         ht_table.setStyle(TableStyle(base_table_style))

@@ -32,14 +32,24 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'default-dev-key')
+is_production = os.environ.get('IS_PRODUCTION', 'False').lower() in ('true', '1', 't') or os.environ.get('FLASK_ENV') == 'production'
+raw_secret = os.environ.get('SECRET_KEY')
+if not raw_secret or raw_secret == 'default-dev-key':
+    if is_production:
+        import secrets
+        logger.warning("[SECURITY WARNING] Insecure or missing SECRET_KEY in production! Generating secure transient key.")
+        app.config['SECRET_KEY'] = secrets.token_hex(32)
+    else:
+        app.config['SECRET_KEY'] = 'default-dev-key'
+else:
+    app.config['SECRET_KEY'] = raw_secret
+
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(minutes=30)
 app.config['TEMPLATES_AUTO_RELOAD'] = True
 
 # Security Cookie Config
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-is_production = os.environ.get('IS_PRODUCTION', 'False').lower() in ('true', '1', 't') or os.environ.get('FLASK_ENV') == 'production'
 app.config['SESSION_COOKIE_SECURE'] = is_production
 
 # Max File Size Limit (100MB)
@@ -82,13 +92,43 @@ limiter = Limiter(
 @app.errorhandler(429)
 def ratelimit_handler(e):
     flash("You've reached the upload limit. Please try again later.", "error")
+    if request.path.startswith('/module2') or request.path.startswith('/email-forensic'):
+        return redirect(url_for('email_forensics.upload'))
+    elif request.path.startswith('/deepfake'):
+        return redirect(url_for('deepfake_detection.index'))
+    elif request.path.startswith('/malware-analysis'):
+        return redirect(url_for('module4.upload'))
+    elif request.path.startswith('/login') or request.path.startswith('/signup'):
+        return redirect(request.path)
     return redirect(url_for('usb_forensic'))
 
 @app.errorhandler(413)
 @app.errorhandler(RequestEntityTooLarge)
 def request_entity_too_large(e):
     flash("File size exceeds maximum limit of 100MB.", "error")
+    if request.path.startswith('/module2') or request.path.startswith('/email-forensic'):
+        return redirect(url_for('email_forensics.upload'))
+    elif request.path.startswith('/deepfake'):
+        return redirect(url_for('deepfake_detection.index'))
+    elif request.path.startswith('/malware-analysis'):
+        return redirect(url_for('module4.upload'))
     return redirect(url_for('usb_forensic'))
+
+@app.errorhandler(403)
+def forbidden_error(e):
+    flash("Access denied: You do not have permission to view this resource.", "error")
+    return redirect(url_for('dashboard'))
+
+@app.errorhandler(404)
+def not_found_error(e):
+    flash("The requested resource was not found.", "error")
+    return redirect(url_for('dashboard'))
+
+@app.errorhandler(500)
+def internal_server_error(e):
+    logger.error(f"Internal server error: {e}", exc_info=True)
+    flash("An unexpected error occurred. Please try again later.", "error")
+    return redirect(url_for('dashboard'))
 
 @app.after_request
 def add_security_headers(response):
@@ -103,6 +143,10 @@ def add_security_headers(response):
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    response.headers['X-XSS-Protection'] = '1; mode=block'
+    response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    if is_production:
+        response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     return response
 
 # Init CSRF
@@ -135,18 +179,25 @@ oauth.register(
 app.oauth = oauth
 
 from email_forensics import email_bp
+from deepfake_detection import deepfake_bp
+from module4 import module4_bp, init_malware_db
 
 # Register Blueprints
 app.register_blueprint(auth_bp)
 app.register_blueprint(settings_bp)
 app.register_blueprint(email_bp)
+app.register_blueprint(deepfake_bp)
+app.register_blueprint(module4_bp)
 
-# Apply Rate Limiter to Module 2 upload endpoint
+# Apply Rate Limiter to upload endpoints
 limiter.limit("10 per hour", methods=['POST'])(app.view_functions['email_forensics.analyze'])
+limiter.limit("20 per hour", methods=['POST'])(app.view_functions['deepfake_detection.analyze'])
+limiter.limit("20 per hour", methods=['POST'])(app.view_functions['module4.analyze'])
 
 # Setup Database
 with app.app_context():
     setup_database()
+    init_malware_db()
 
 
 # Dashboard Route
@@ -160,6 +211,11 @@ def dashboard():
 @login_required
 def email_forensic():
     return redirect(url_for('email_forensics.upload'))
+
+@app.route('/deepfake')
+@login_required
+def deepfake():
+    return redirect(url_for('deepfake_detection.index'))
 
 def validate_file_signature(file_storage, expected_signature):
     file_storage.seek(0)
@@ -295,6 +351,7 @@ def usb_forensic():
                 })
                 
             serialized_results = {
+                'user_id': current_user.id,
                 'devices': serialized_devices,
                 'risks': risks,
                 'events': events,
@@ -362,6 +419,11 @@ def export_usb_sessions_json(hive_name):
     with open(results_file, 'r') as f:
         data = json.load(f)
 
+    # Ownership enforcement: only owner can export
+    if data.get('user_id') and int(data['user_id']) != int(current_user.id):
+        flash("Access denied: You can only view or export your own forensic reports.", "error")
+        return redirect(url_for('usb_forensic'))
+
     json_str = json.dumps(data.get('sessions', []), indent=2)
     from flask import Response
     return Response(
@@ -384,6 +446,11 @@ def export_usb_sessions_csv(hive_name):
         
     with open(results_file, 'r') as f:
         data = json.load(f)
+
+    # Ownership enforcement: only owner can export
+    if data.get('user_id') and int(data['user_id']) != int(current_user.id):
+        flash("Access denied: You can only view or export your own forensic reports.", "error")
+        return redirect(url_for('usb_forensic'))
 
     sessions = data.get('sessions', [])
     output = io.StringIO()
@@ -423,6 +490,7 @@ def export_usb_sessions_csv(hive_name):
 @app.route('/usb-forensic/report/<hive_name>')
 @login_required
 def generate_usb_report(hive_name):
+    import io
     from datetime import datetime
     from usbstor_parser import UsbDevice
     
@@ -433,6 +501,11 @@ def generate_usb_report(hive_name):
         
     with open(results_file, 'r') as f:
         data = json.load(f)
+
+    # Ownership enforcement: only owner can export report
+    if data.get('user_id') and int(data['user_id']) != int(current_user.id):
+        flash("Access denied: You can only view or export your own forensic reports.", "error")
+        return redirect(url_for('usb_forensic'))
         
     # Reconstruct objects
     devices = []
@@ -453,10 +526,11 @@ def generate_usb_report(hive_name):
         'analytics': data.get('analytics', {})
     }
     
-    pdf_path = os.path.join(app.config['UPLOAD_FOLDER'], f"{secure_filename(hive_name)}.pdf")
-    generate_pdf_report(results, pdf_path, case_name="USB Forensic Analysis")
+    buffer = io.BytesIO()
+    generate_pdf_report(results, buffer, case_name="USB Forensic Analysis")
+    buffer.seek(0)
     
-    return send_file(pdf_path, as_attachment=True, download_name="USB_Forensic_Report.pdf")
+    return send_file(buffer, mimetype='application/pdf', as_attachment=True, download_name="USB_Forensic_Report.pdf")
 
 if __name__ == '__main__':
     debug_mode = os.environ.get('FLASK_DEBUG', 'False').lower() in ('true', '1', 't')

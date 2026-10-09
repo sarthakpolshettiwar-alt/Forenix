@@ -1,0 +1,294 @@
+{% extends "app_base.html" %}
+{% block title %}Malware Analysis & File Threat Intelligence - Forenix{% endblock %}
+
+{% block content %}
+<div class="mb-8">
+    <div class="flex items-center gap-3 text-sm text-gray-500 mb-2">
+        <a href="{{ url_for('dashboard') }}" class="hover:text-brand transition-colors flex items-center gap-1">
+            <i data-feather="arrow-left" class="w-4 h-4"></i> Dashboard
+        </a>
+        <i data-feather="chevron-right" class="w-4 h-4"></i>
+        <span class="text-gray-900 font-medium">Malware Analysis</span>
+    </div>
+    <h1 class="text-3xl font-bold text-gray-900 mb-2 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-600">
+            <i data-feather="shield" class="w-5 h-5"></i>
+        </div>
+        Malware Analysis & File Threat Intelligence
+    </h1>
+    <p class="text-gray-500">Securely analyze suspicious files using static forensic techniques without directly executing them.</p>
+</div>
+
+<!-- Security Notice Banner -->
+<div class="mb-8 bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 flex items-start gap-3 shadow-sm">
+    <div class="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700 flex-shrink-0 mt-0.5">
+        <i data-feather="alert-triangle" class="w-4 h-4"></i>
+    </div>
+    <div>
+        <h3 class="text-sm font-bold text-amber-900">Static Analysis Environment</h3>
+        <p class="text-xs text-amber-800 mt-0.5 leading-relaxed">
+            Files are analyzed statically. Uploaded content is not directly executed by the web application. 
+            Automated fingerprinting, recursive archive unrolling, structural validation, and Shannon entropy analysis are performed in an isolated sandbox.
+        </p>
+    </div>
+</div>
+
+<!-- File Upload Card -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 mb-8">
+    <h2 class="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+        <i data-feather="upload-cloud" class="w-5 h-5 text-gray-400"></i> Submit Sample for Forensic Inspection
+    </h2>
+
+    <form action="{{ url_for('module4.analyze') }}" method="POST" enctype="multipart/form-data" id="uploadForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+        <!-- Client-side Validation Alert Box -->
+        <div id="validationAlert" class="hidden mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-center gap-2">
+            <i data-feather="alert-circle" class="w-4 h-4 text-red-600 flex-shrink-0"></i>
+            <span id="validationMessage"></span>
+        </div>
+
+        <div id="dropzone" class="border-2 border-dashed border-gray-300 hover:border-red-500/60 rounded-2xl p-8 sm:p-12 text-center transition-all bg-gray-50/50 hover:bg-red-50/20 cursor-pointer flex flex-col items-center justify-center group">
+            <div class="w-16 h-16 rounded-2xl bg-red-100/60 group-hover:bg-red-100 flex items-center justify-center text-red-600 mb-4 transition-transform group-hover:scale-110">
+                <i data-feather="file-text" class="w-8 h-8"></i>
+            </div>
+            
+            <p class="text-base font-semibold text-gray-900 mb-1">
+                Drag and drop your suspicious sample here, or
+            </p>
+            <button type="button" id="browseBtn" class="mt-2 mb-4 px-4 py-1.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors">
+                Browse Files
+            </button>
+
+            <!-- Supported Format Badges -->
+            <div class="mt-2 mb-4">
+                <p class="text-xs text-gray-500 mb-2 font-medium">Supported Format Examples:</p>
+                <div class="flex flex-wrap items-center justify-center gap-1.5 max-w-xl mx-auto">
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">EXE</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">DLL</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">PDF</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">DOCX</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">DOCM</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">XLSX</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">XLSM</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">PPTX</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">PPTM</span>
+                    <span class="px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-gray-100 text-gray-700 border border-gray-200">ZIP</span>
+                </div>
+            </div>
+
+            <div class="inline-flex items-center gap-4 text-xs text-gray-400 bg-white border border-gray-200 rounded-xl px-4 py-2 shadow-sm">
+                <span><strong class="text-gray-700">Max size:</strong> 50 MB</span>
+                <span>&bull;</span>
+                <span><strong class="text-gray-700">Static Only:</strong> Non-executable</span>
+                <span>&bull;</span>
+                <span><strong class="text-gray-700">Hashing:</strong> SHA-256 / SHA-1 / MD5</span>
+            </div>
+
+            <input type="file" name="sample_file" id="sample_file" class="hidden">
+        </div>
+
+        <!-- Selected File Indicator -->
+        <div id="fileInfo" class="hidden mt-4 p-4 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <i data-feather="file" class="w-5 h-5 text-gray-600"></i>
+                <div>
+                    <p id="fileNameDisplay" class="text-sm font-semibold text-gray-900"></p>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span id="fileSizeDisplay" class="text-xs text-gray-500"></span>
+                        <span class="text-gray-300">&bull;</span>
+                        <span id="fileTypeDisplay" class="text-xs text-gray-500 font-mono"></span>
+                    </div>
+                </div>
+            </div>
+            <button type="button" id="clearFileBtn" class="text-xs font-semibold text-red-600 hover:text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-50 transition-colors">
+                Remove / Reset
+            </button>
+        </div>
+
+        <div class="mt-6 flex justify-end">
+            <button type="submit" id="submitBtn" class="bg-red-600 hover:bg-red-700 text-white font-semibold px-6 py-2.5 rounded-xl transition-all shadow-sm hover:shadow flex items-center gap-2 text-sm disabled:opacity-50">
+                <i data-feather="shield" class="w-4 h-4"></i> Analyze Sample
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Past Scans Table -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+    <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="clock" class="w-5 h-5 text-gray-400"></i> Recent Forensic Investigations
+        </h3>
+        {% if recent_scans %}
+        <a href="{{ url_for('module4.history') }}" class="text-xs font-semibold text-red-600 hover:text-red-700 flex items-center gap-1">
+            View All History <i data-feather="chevron-right" class="w-3.5 h-3.5"></i>
+        </a>
+        {% endif %}
+    </div>
+
+    {% if recent_scans %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm text-gray-600">
+            <thead class="text-xs uppercase bg-gray-50 text-gray-500 border-b border-gray-200">
+                <tr>
+                    <th class="px-4 py-3">Sample Name</th>
+                    <th class="px-4 py-3">Format / Type</th>
+                    <th class="px-4 py-3">File Size</th>
+                    <th class="px-4 py-3">Risk Assessment</th>
+                    <th class="px-4 py-3">Date (UTC)</th>
+                    <th class="px-4 py-3 text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                {% for scan in recent_scans %}
+                <tr class="hover:bg-gray-50/50 transition-colors">
+                    <td class="px-4 py-3 font-semibold text-gray-900 flex items-center gap-2">
+                        <i data-feather="file" class="w-4 h-4 text-gray-400"></i>
+                        <span class="truncate max-w-[200px]" title="{{ scan.original_filename }}">{{ scan.original_filename }}</span>
+                    </td>
+                    <td class="px-4 py-3">
+                        <span class="text-xs bg-gray-100 text-gray-700 px-2.5 py-1 rounded-md font-mono">
+                            {{ scan.detected_file_type }}
+                        </span>
+                    </td>
+                    <td class="px-4 py-3 font-mono text-xs">
+                        {{ (scan.file_size / 1024)|round(1) }} KB
+                    </td>
+                    <td class="px-4 py-3">
+                        {% if scan.severity == 'HIGH_RISK' %}
+                            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-red-100 text-red-800">
+                                High Risk ({{ scan.risk_score }}%)
+                            </span>
+                        {% elif scan.severity == 'SUSPICIOUS' %}
+                            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-800">
+                                Suspicious ({{ scan.risk_score }}%)
+                            </span>
+                        {% else %}
+                            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-green-100 text-green-800">
+                                Clean ({{ scan.risk_score }}%)
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-xs text-gray-400">
+                        {{ scan.started_at_utc[:16].replace('T', ' ') }}
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                        <a href="{{ url_for('module4.result', scan_id=scan.scan_id) }}" class="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg transition-colors">
+                            View Dossier <i data-feather="arrow-right" class="w-3.5 h-3.5"></i>
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="text-center py-10 bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
+        <i data-feather="inbox" class="w-8 h-8 text-gray-300 mx-auto mb-2"></i>
+        <p class="text-sm font-medium text-gray-600">No previous malware scans recorded.</p>
+        <p class="text-xs text-gray-400 mt-1">Submit your first file sample above to begin static forensic analysis.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('sample_file');
+    const browseBtn = document.getElementById('browseBtn');
+    const fileInfo = document.getElementById('fileInfo');
+    const fileNameDisplay = document.getElementById('fileNameDisplay');
+    const fileSizeDisplay = document.getElementById('fileSizeDisplay');
+    const fileTypeDisplay = document.getElementById('fileTypeDisplay');
+    const clearFileBtn = document.getElementById('clearFileBtn');
+    const uploadForm = document.getElementById('uploadForm');
+    const validationAlert = document.getElementById('validationAlert');
+    const validationMessage = document.getElementById('validationMessage');
+
+    const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+
+    function showValidation(msg) {
+        validationMessage.textContent = msg;
+        validationAlert.classList.remove('hidden');
+    }
+
+    function clearValidation() {
+        validationAlert.classList.add('hidden');
+        validationMessage.textContent = '';
+    }
+
+    browseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fileInput.click();
+    });
+
+    dropzone.addEventListener('click', () => fileInput.click());
+
+    dropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('border-red-500', 'bg-red-50/40');
+    });
+
+    dropzone.addEventListener('dragleave', () => {
+        dropzone.classList.remove('border-red-500', 'bg-red-50/40');
+    });
+
+    dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('border-red-500', 'bg-red-50/40');
+        if (e.dataTransfer.files.length > 0) {
+            fileInput.files = e.dataTransfer.files;
+            handleFileSelect(fileInput.files[0]);
+        }
+    });
+
+    fileInput.addEventListener('change', () => {
+        if (fileInput.files.length > 0) {
+            handleFileSelect(fileInput.files[0]);
+        }
+    });
+
+    function handleFileSelect(file) {
+        clearValidation();
+        if (!file) return;
+
+        if (file.size > MAX_FILE_SIZE) {
+            showValidation("File size exceeds the 50 MB limit. Please select a smaller sample.");
+            fileInput.value = '';
+            fileInfo.classList.add('hidden');
+            return;
+        }
+
+        fileNameDisplay.textContent = file.name;
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+        fileSizeDisplay.textContent = `${sizeMb} MB (${file.size.toLocaleString()} bytes)`;
+
+        const ext = file.name.includes('.') ? file.name.split('.').pop().toUpperCase() : 'RAW';
+        fileTypeDisplay.textContent = `Type: ${ext}`;
+
+        fileInfo.classList.remove('hidden');
+    }
+
+    clearFileBtn.addEventListener('click', () => {
+        fileInput.value = '';
+        fileInfo.classList.add('hidden');
+        clearValidation();
+    });
+
+    uploadForm.addEventListener('submit', (e) => {
+        if (!fileInput.files || fileInput.files.length === 0 || !fileInput.files[0].name) {
+            e.preventDefault();
+            showValidation("Please select a file to analyze before submitting.");
+            return false;
+        }
+        if (fileInput.files[0].size > MAX_FILE_SIZE) {
+            e.preventDefault();
+            showValidation("File size exceeds 50 MB. Submission blocked.");
+            return false;
+        }
+        clearValidation();
+    });
+</script>
+{% endblock %}

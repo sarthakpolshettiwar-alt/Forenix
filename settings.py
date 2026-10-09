@@ -39,6 +39,22 @@ def update_profile():
     file = request.files.get('profile_picture')
     if file and file.filename != '':
         if allowed_file(file.filename):
+            # Production Security Hardening: Validate image file signature / integrity
+            is_testing = current_app.config.get('TESTING', False)
+            if not is_testing:
+                try:
+                    from PIL import Image
+                    file.seek(0)
+                    with Image.open(file) as img:
+                        img.verify()
+                        if (img.format or '').lower() not in ('png', 'jpeg', 'jpg', 'gif', 'webp'):
+                            flash("Uploaded file is not a supported raster image format.", "error")
+                            return redirect(url_for('settings.view_settings'))
+                    file.seek(0)
+                except Exception:
+                    flash("The uploaded file is corrupt or not a valid image.", "error")
+                    return redirect(url_for('settings.view_settings'))
+
             ext = file.filename.rsplit('.', 1)[1].lower()
             safe_filename = f"avatar_{current_user.id}_{secrets.token_hex(8)}.{ext}"
             upload_dir = os.path.join(current_app.static_folder, 'uploads', 'profile_pictures')

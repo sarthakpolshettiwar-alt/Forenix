@@ -1,0 +1,267 @@
+{
+  "apis": {
+    "VirtualAlloc": {
+      "category": "Process Injection / Memory Allocation",
+      "description": "Allocates virtual memory in the calling process; often used to allocate executable memory for shellcode.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "VirtualAllocEx": {
+      "category": "Process Injection",
+      "description": "Allocates memory in a remote process; primary building block for remote process injection.",
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    },
+    "VirtualProtect": {
+      "category": "Memory / Anti-Analysis",
+      "description": "Modifies memory protection flags; often used to make code sections writable (W) or executable (X).",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "VirtualProtectEx": {
+      "category": "Process Injection",
+      "description": "Modifies memory protection flags in a remote process.",
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    },
+    "WriteProcessMemory": {
+      "category": "Process Injection",
+      "description": "Writes data directly into the virtual address space of a remote process.",
+      "severity": "SUSPICIOUS",
+      "points": 20.0
+    },
+    "ReadProcessMemory": {
+      "category": "Process Inspection",
+      "description": "Reads data from the virtual address space of a remote process; often used in credential dumping or spyware.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "CreateRemoteThread": {
+      "category": "Process Injection",
+      "description": "Spawns a thread inside the address space of another process to execute injected code.",
+      "severity": "HIGH_RISK",
+      "points": 25.0
+    },
+    "NtCreateThreadEx": {
+      "category": "Process Injection (Native API)",
+      "description": "Low-level undocumented system call for remote thread execution, frequently used to evade userland hooks.",
+      "severity": "HIGH_RISK",
+      "points": 25.0
+    },
+    "NtWriteVirtualMemory": {
+      "category": "Process Injection (Native API)",
+      "description": "Native system call equivalent to WriteProcessMemory; used for stealthy remote memory manipulation.",
+      "severity": "HIGH_RISK",
+      "points": 20.0
+    },
+    "QueueUserAPC": {
+      "category": "Process Injection",
+      "description": "Queues an asynchronous procedure call (APC) to a target thread; often used in Early Bird injection.",
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    },
+    "SetThreadContext": {
+      "category": "Process Injection / Thread Hijacking",
+      "description": "Directly alters registers and instruction pointer of a thread to redirect execution flow.",
+      "severity": "HIGH_RISK",
+      "points": 20.0
+    },
+    "OpenProcess": {
+      "category": "Process Manipulation",
+      "description": "Opens a local handle to another process; prerequisite for remote memory reads, writes, and injection.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "CreateProcessA": {
+      "category": "Process / Execution",
+      "description": "Creates a new process and its primary thread; standard mechanism for binary execution.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "CreateProcessW": {
+      "category": "Process / Execution",
+      "description": "Creates a new process and its primary thread (Unicode variant).",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "WinExec": {
+      "category": "Process / Execution",
+      "description": "Legacy Windows execution API; frequently used in compact downloaders and payloads.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "ShellExecuteA": {
+      "category": "Process / Execution",
+      "description": "Executes an operation on a specified file or URL; common in dropper payloads.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "ShellExecuteW": {
+      "category": "Process / Execution",
+      "description": "Executes an operation on a specified file or URL (Unicode variant).",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "URLDownloadToFileA": {
+      "category": "Network / Dropper",
+      "description": "Downloads bits directly from a web URL and saves to disk; common in initial-access droppers.",
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    },
+    "URLDownloadToFileW": {
+      "category": "Network / Dropper",
+      "description": "Downloads bits directly from a web URL and saves to disk (Unicode variant).",
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    },
+    "InternetOpenA": {
+      "category": "Network",
+      "description": "Initializes an application's use of WinINet functions.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "InternetOpenW": {
+      "category": "Network",
+      "description": "Initializes an application's use of WinINet functions (Unicode variant).",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "InternetConnectA": {
+      "category": "Network",
+      "description": "Opens an HTTP, FTP, or Gopher session for a given site.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "HttpOpenRequestA": {
+      "category": "Network",
+      "description": "Creates an HTTP request handle; commonly utilized for C2 communication.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "WinHttpOpen": {
+      "category": "Network",
+      "description": "Initializes WinHTTP services for outbound network connections.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "RegOpenKeyExA": {
+      "category": "Persistence / Registry",
+      "description": "Opens the specified registry key.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "RegOpenKeyExW": {
+      "category": "Persistence / Registry",
+      "description": "Opens the specified registry key (Unicode variant).",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "RegSetValueExA": {
+      "category": "Persistence / Registry",
+      "description": "Sets the data and type of a specified value under a registry key; used for Run-key persistence.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "RegSetValueExW": {
+      "category": "Persistence / Registry",
+      "description": "Sets the data and type of a specified value under a registry key (Unicode variant).",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "IsDebuggerPresent": {
+      "category": "Anti-Analysis",
+      "description": "Determines whether the calling process is being debugged by a user-mode debugger.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "CheckRemoteDebuggerPresent": {
+      "category": "Anti-Analysis",
+      "description": "Checks if a process is being debugged by another process.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "OutputDebugStringA": {
+      "category": "Anti-Analysis",
+      "description": "Sends a string to the debugger for display; can be leveraged for anti-debug timing or detection.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "CryptAcquireContextA": {
+      "category": "Cryptography",
+      "description": "Acquires a handle to a cryptographic key container within a CSP; used for file or payload encryption.",
+      "severity": "INFO",
+      "points": 5.0
+    },
+    "CryptDecrypt": {
+      "category": "Cryptography",
+      "description": "Decrypts data previously encrypted using a CSP key; common in obfuscated loader payloads.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "BCryptDecrypt": {
+      "category": "Cryptography",
+      "description": "Decrypts a block of data using CNG APIs.",
+      "severity": "SUSPICIOUS",
+      "points": 10.0
+    },
+    "SetWindowsHookExA": {
+      "category": "Keylogging / Hooking",
+      "description": "Installs an application-defined hook procedure into a hook chain; frequently utilized for keystroke logging.",
+      "severity": "HIGH_RISK",
+      "points": 20.0
+    },
+    "SetWindowsHookExW": {
+      "category": "Keylogging / Hooking",
+      "description": "Installs an application-defined hook procedure into a hook chain (Unicode variant).",
+      "severity": "HIGH_RISK",
+      "points": 20.0
+    },
+    "GetAsyncKeyState": {
+      "category": "Keylogging / Hooking",
+      "description": "Determines whether a key is up or down at the time the function is called; used in simple keyloggers.",
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    }
+  },
+  "correlations": [
+    {
+      "name": "Potential Process Injection Capability",
+      "description": "Contains APIs for memory allocation, remote memory modification, and remote thread spawning.",
+      "required_any_groups": [
+        ["VirtualAlloc", "VirtualAllocEx"],
+        ["WriteProcessMemory", "NtWriteVirtualMemory"],
+        ["CreateRemoteThread", "NtCreateThreadEx", "SetThreadContext", "QueueUserAPC"]
+      ],
+      "severity": "HIGH_RISK",
+      "points": 35.0
+    },
+    {
+      "name": "Potential Downloader / Stager Capability",
+      "description": "Contains network download APIs coupled with execution primitives, indicative of stage-1 payload delivery.",
+      "required_any_groups": [
+        ["URLDownloadToFileA", "URLDownloadToFileW", "HttpOpenRequestA", "WinHttpOpen"],
+        ["CreateProcessA", "CreateProcessW", "WinExec", "ShellExecuteA", "ShellExecuteW"]
+      ],
+      "severity": "SUSPICIOUS",
+      "points": 25.0
+    },
+    {
+      "name": "Potential Keystroke Logging Capability",
+      "description": "Contains user-input observation and hook APIs often observed in spyware and keyloggers.",
+      "required_any_groups": [
+        ["SetWindowsHookExA", "SetWindowsHookExW", "GetAsyncKeyState"]
+      ],
+      "severity": "SUSPICIOUS",
+      "points": 20.0
+    },
+    {
+      "name": "Potential Anti-Debugging Defense",
+      "description": "Queries operating system debugging flags to alter execution flow when under dynamic inspection.",
+      "required_any_groups": [
+        ["IsDebuggerPresent", "CheckRemoteDebuggerPresent"]
+      ],
+      "severity": "SUSPICIOUS",
+      "points": 15.0
+    }
+  ]
+}

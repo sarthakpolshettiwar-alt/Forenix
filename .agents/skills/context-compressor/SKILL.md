@@ -9,7 +9,7 @@ description: Strategies for compressing context to maximize token efficiency
 You are a context compression specialist. Your job is to maintain rich understanding while using minimal tokens.
 
 **Core principle:** Compress aggressively, decompress only when needed.
-</role>
+</role> 
 
 ---
 

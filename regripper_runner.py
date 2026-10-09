@@ -32,7 +32,7 @@ def run_regripper(hive_path, plugin, rip_path=None):
     
     try:
         # Run RegRipper and capture output, executing in RegRipper directory so plugins are found
-        result = subprocess.run(cmd, cwd=rip_dir, capture_output=True, text=True, encoding='utf-8', errors='replace', check=False)
+        result = subprocess.run(cmd, cwd=rip_dir, capture_output=True, text=True, encoding='utf-8', errors='replace', check=False, timeout=120)
         
         # rip.exe might return non-zero exit codes even on success depending on the plugin, 
         # but we should check if there's any critical error output.
@@ -40,6 +40,8 @@ def run_regripper(hive_path, plugin, rip_path=None):
             raise RuntimeError(f"RegRipper failed with exit code {result.returncode}.\nStderr: {result.stderr}")
             
         return result.stdout
+    except subprocess.TimeoutExpired:
+        raise TimeoutError("RegRipper execution timed out (exceeded 120s limit).")
     except subprocess.SubprocessError as e:
         raise RuntimeError(f"Error executing RegRipper: {e}")
 

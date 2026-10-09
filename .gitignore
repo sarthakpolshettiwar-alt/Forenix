@@ -12,3 +12,5 @@ venv/
 uploads/
 temp_samples/
 *.pdf
+scratch/
+

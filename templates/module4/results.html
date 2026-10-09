@@ -1,0 +1,1647 @@
+{% extends "app_base.html" %}
+{% block title %}Forensic Dossier: {{ scan.original_filename }} - Forenix{% endblock %}
+
+{% block content %}
+{% set res = result or {} %}
+{% set ti = (res.get('threat_intelligence', {}) if res.get else {}) or {} %}
+{% set ioc_data = (res.get('iocs', {}) if res.get else {}) or {} %}
+{% set total_iocs = ioc_data.get('total_iocs', 0) if ioc_data.get else (ioc_data.total_iocs or 0) %}
+{% set counts_by_type = ioc_data.get('counts_by_type', {}) if ioc_data.get else (ioc_data.counts_by_type or {}) %}
+{% set indicators = ioc_data.get('indicators', []) if ioc_data.get else (ioc_data.indicators or []) %}
+{% set risk = (res.get('risk_assessment', {}) if res.get else {}) or {} %}
+{% set ft = (res.get('file_type', {}) if res.get else {}) or {} %}
+{% set ent = (res.get('entropy', {}) if res.get else {}) or {} %}
+{% set arch = (res.get('archive', {}) if res.get else {}) or {} %}
+{% set pe = (res.get('pe', {}) if res.get else {}) or {} %}
+{% set pdf = (res.get('pdf', {}) if res.get else {}) or {} %}
+{% set office = (res.get('office', {}) if res.get else {}) or {} %}
+{% set yara = (res.get('yara', {}) if res.get else {}) or {} %}
+{% set findings = (res.get('findings', []) if res.get else []) or [] %}
+
+<!-- Top Header & Actions -->
+<div class="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div>
+        <div class="flex items-center gap-3 text-sm text-gray-500 mb-2">
+            <a href="{{ url_for('dashboard') }}" class="hover:text-brand transition-colors flex items-center gap-1">
+                <i data-feather="arrow-left" class="w-4 h-4"></i> Dashboard
+            </a>
+            <i data-feather="chevron-right" class="w-4 h-4"></i>
+            <a href="{{ url_for('module4.upload') }}" class="hover:text-red-600 transition-colors">Malware Analysis</a>
+            <i data-feather="chevron-right" class="w-4 h-4"></i>
+            <span class="text-gray-900 font-medium">Dossier #{{ scan.scan_id[:8] }}</span>
+        </div>
+        <h1 class="text-2xl md:text-3xl font-bold text-gray-900 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center text-red-600 flex-shrink-0">
+                <i data-feather="shield" class="w-5 h-5"></i>
+            </div>
+            <span class="truncate max-w-xl">{{ scan.original_filename }}</span>
+        </h1>
+        <div class="flex items-center gap-2 mt-1 text-xs text-gray-500">
+            <span>Static Forensic Audit</span>
+            <span>&bull;</span>
+            <span>Timestamp: <strong class="font-mono text-gray-700">{{ scan.started_at_utc[:19].replace('T', ' ') }} UTC</strong></span>
+            <span>&bull;</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase
+                {% if scan.scan_status == 'COMPLETED' %}bg-green-100 text-green-800
+                {% elif scan.scan_status == 'FAILED' %}bg-red-100 text-red-800
+                {% else %}bg-blue-100 text-blue-800{% endif %}">
+                Status: {{ scan.scan_status }}
+            </span>
+        </div>
+    </div>
+
+    <div class="flex items-center gap-3 flex-wrap no-print">
+        <a href="{{ url_for('module4.upload') }}" class="bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+            <i data-feather="plus" class="w-4 h-4"></i> Scan New Sample
+        </a>
+        <a href="{{ url_for('module4.report_pdf', scan_id=scan.scan_id) }}" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+            <i data-feather="file-text" class="w-4 h-4"></i> Download PDF Report
+        </a>
+        <a href="{{ url_for('module4.report_json', scan_id=scan.scan_id) }}" class="bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+            <i data-feather="download" class="w-4 h-4"></i> Download JSON
+        </a>
+        <button onclick="window.print()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm">
+            <i data-feather="printer" class="w-4 h-4"></i> Print Report
+        </button>
+    </div>
+</div>
+
+<!-- 1. File Overview: Cryptographic Fingerprints & Metadata Card -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4 border-b border-gray-100 pb-3">
+        <h3 class="text-sm font-bold uppercase tracking-wider text-gray-500 flex items-center gap-2">
+            <i data-feather="hash" class="w-4 h-4 text-gray-500"></i> Cryptographic Fingerprints & Intake Metadata
+        </h3>
+        <span class="text-xs text-gray-500 font-mono">Sample: {{ scan.safe_filename }}</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">SHA-256 (Primary Identity)</span>
+                <span class="font-mono text-gray-900 break-all select-all font-semibold">{{ scan.sha256 }}</span>
+            </div>
+            <button type="button" onclick="copyToClipboard('{{ scan.sha256 }}', this)" class="text-gray-400 hover:text-gray-700 ml-2 p-1.5 rounded-lg hover:bg-gray-200 transition-colors" title="Copy SHA-256">
+                <i data-feather="copy" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">SHA-1</span>
+                <span class="font-mono text-gray-900 break-all select-all">{{ scan.sha1 }}</span>
+            </div>
+            <button type="button" onclick="copyToClipboard('{{ scan.sha1 }}', this)" class="text-gray-400 hover:text-gray-700 ml-2 p-1.5 rounded-lg hover:bg-gray-200 transition-colors" title="Copy SHA-1">
+                <i data-feather="copy" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">MD5</span>
+                <span class="font-mono text-gray-900 break-all select-all">{{ scan.md5 }}</span>
+            </div>
+            <button type="button" onclick="copyToClipboard('{{ scan.md5 }}', this)" class="text-gray-400 hover:text-gray-700 ml-2 p-1.5 rounded-lg hover:bg-gray-200 transition-colors" title="Copy MD5">
+                <i data-feather="copy" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">File Size & Architecture</span>
+                <span class="font-mono text-gray-900 font-semibold">{{ scan.file_size }} bytes ({{ (scan.file_size / 1024)|round(2) }} KB) &bull; {{ scan.detected_file_type }}</span>
+            </div>
+            <i data-feather="hard-drive" class="w-4 h-4 text-gray-400"></i>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">MIME Type & Declared Extension</span>
+                <span class="font-mono text-gray-900 font-semibold">{{ scan.detected_mime_type }} &bull; Ext: {{ scan.extension or 'None' }}</span>
+            </div>
+            <i data-feather="file-text" class="w-4 h-4 text-gray-400"></i>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">Extension Verification</span>
+                {% if result.file_type and result.file_type.is_mismatch %}
+                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-red-100 text-red-800">Extension Mismatch Detected</span>
+                {% else %}
+                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-green-100 text-green-800">Structure Verified Matching</span>
+                {% endif %}
+            </div>
+            <i data-feather="check-circle" class="w-4 h-4 text-gray-400"></i>
+        </div>
+    </div>
+</div>
+
+<!-- 2. Explainable Risk Assessment Section -->
+{% set risk = result.risk_assessment or {} %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 md:p-8 mb-8">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-gray-100 pb-6 mb-6">
+        <div class="space-y-3">
+            <div class="flex items-center gap-3 flex-wrap">
+                <!-- Severity Badge -->
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-extrabold tracking-wide uppercase {% if scan.severity == 'HIGH_RISK' %}bg-red-600 text-white{% elif scan.severity == 'SUSPICIOUS' %}bg-amber-500 text-white{% elif scan.severity == 'MODERATE' %}bg-blue-600 text-white{% else %}bg-green-600 text-white{% endif %}">
+                    {% if scan.severity == 'HIGH_RISK' %}
+                        <i data-feather="alert-octagon" class="w-3.5 h-3.5"></i> High Risk
+                    {% elif scan.severity == 'SUSPICIOUS' %}
+                        <i data-feather="alert-triangle" class="w-3.5 h-3.5"></i> Suspicious
+                    {% elif scan.severity == 'MODERATE' %}
+                        <i data-feather="info" class="w-3.5 h-3.5"></i> Moderate Risk
+                    {% else %}
+                        <i data-feather="check-circle" class="w-3.5 h-3.5"></i> Clean / Low Risk
+                    {% endif %}
+                </div>
+                <!-- Confidence Badge -->
+                {% set conf = risk.confidence or scan.confidence or 'PROVISIONAL' %}
+                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold {% if conf == 'HIGH' %}bg-purple-100 text-purple-800 border border-purple-200{% elif conf == 'MEDIUM' %}bg-blue-100 text-blue-800 border border-blue-200{% else %}bg-gray-100 text-gray-700 border border-gray-200{% endif %}">
+                    <i data-feather="shield-check" class="w-3.5 h-3.5"></i> Confidence: {{ conf }}
+                </div>
+            </div>
+
+            <h2 class="text-xl md:text-2xl font-bold text-gray-900">
+                Risk Assessment: {{ scan.severity.replace('_', ' ').title() }} (Score: {{ scan.risk_score }}/100)
+            </h2>
+            <p class="text-sm text-gray-700 max-w-2xl leading-relaxed">
+                {{ risk.summary or "Static forensic analysis completed without triggering critical risk alerts." }}
+            </p>
+        </div>
+
+        <!-- Risk Score Gauge -->
+        <div class="bg-gray-50 rounded-xl p-5 border border-gray-200 shadow-sm flex flex-col items-center justify-center min-w-[220px]">
+            <p class="text-xs uppercase font-bold tracking-wider text-gray-400 mb-1">Heuristic Risk Score</p>
+            <div class="text-4xl font-black {% if scan.risk_score >= 75 %}text-red-600{% elif scan.risk_score >= 50 %}text-amber-600{% elif scan.risk_score >= 20 %}text-blue-600{% else %}text-green-600{% endif %}">
+                {{ scan.risk_score }}<span class="text-xl font-semibold text-gray-400">/100</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2.5 mt-3 overflow-hidden">
+                <div class="h-2.5 rounded-full {% if scan.risk_score >= 75 %}bg-red-500{% elif scan.risk_score >= 50 %}bg-amber-500{% elif scan.risk_score >= 20 %}bg-blue-500{% else %}bg-green-500{% endif %}" style="width: {{ scan.risk_score }}%"></div>
+            </div>
+            <div class="flex justify-between w-full text-[10px] text-gray-400 font-semibold mt-1">
+                <span>0 Low</span>
+                <span>50 Suspicious</span>
+                <span>100 High Risk</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dynamic Primary Reasons List -->
+    {% if risk.primary_reasons %}
+    <div class="mb-6 bg-red-50/40 border border-red-100 rounded-xl p-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-red-800 mb-2 flex items-center gap-1.5">
+            <i data-feather="activity" class="w-3.5 h-3.5 text-red-600"></i> Primary Forensic Drivers
+        </h4>
+        <ul class="space-y-1.5 text-xs text-gray-800">
+            {% for reason in risk.primary_reasons %}
+            <li class="flex items-start gap-2">
+                <span class="text-red-500 font-bold">&bull;</span>
+                <span>{{ reason }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <!-- Correlated Evidence Signals -->
+    {% if risk.correlated_evidence %}
+    <div class="mb-6 bg-indigo-50/50 border border-indigo-100 rounded-xl p-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-900 mb-2 flex items-center gap-1.5">
+            <i data-feather="git-commit" class="w-3.5 h-3.5 text-indigo-600"></i> Cross-Layer Evidence Correlation
+        </h4>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {% for ce in risk.correlated_evidence %}
+            <div class="p-2.5 bg-white rounded-lg border border-indigo-100 text-xs">
+                <span class="font-bold text-indigo-900 block mb-0.5">{{ ce.correlation }}</span>
+                <span class="text-gray-600">{{ ce.explanation }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Contributing Evidence Breakdown Table -->
+    {% if risk.breakdown %}
+    <div class="mb-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3 flex items-center gap-1.5">
+            <i data-feather="bar-chart-2" class="w-3.5 h-3.5 text-gray-500"></i> Contributing Evidence Breakdown
+        </h4>
+        <div class="overflow-x-auto border border-gray-200 rounded-xl">
+            <table class="w-full text-left text-xs text-gray-600">
+                <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200">
+                    <tr>
+                        <th class="px-4 py-2.5">Category</th>
+                        <th class="px-4 py-2.5">Signal / Check</th>
+                        <th class="px-4 py-2.5">Finding Title</th>
+                        <th class="px-4 py-2.5">Points</th>
+                        <th class="px-4 py-2.5">Severity</th>
+                        <th class="px-4 py-2.5">Forensic Explanation</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    {% for item in risk.breakdown %}
+                    <tr class="hover:bg-gray-50/60">
+                        <td class="px-4 py-2 font-semibold text-gray-900">{{ item.category }}</td>
+                        <td class="px-4 py-2 font-mono text-gray-600">{{ item.check }}</td>
+                        <td class="px-4 py-2 text-gray-900 font-medium">{{ item.title }}</td>
+                        <td class="px-4 py-2 font-bold text-red-600 font-mono">+{{ item.points }}</td>
+                        <td class="px-4 py-2">
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if item.severity == 'HIGH' or item.severity == 'CRITICAL' %}bg-red-100 text-red-800{% elif item.severity == 'MEDIUM' %}bg-amber-100 text-amber-800{% else %}bg-gray-100 text-gray-700{% endif %}">
+                                {{ item.severity }}
+                            </span>
+                        </td>
+                        <td class="px-4 py-2 text-gray-600 max-w-md truncate" title="{{ item.reason }}">{{ item.reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Forensic Disclaimer -->
+    <p class="text-[11px] text-gray-400 italic mt-3">
+        * {{ risk.disclaimer or "Risk weights are heuristic and intended for explainable triage, not a calibrated probability of maliciousness." }}
+    </p>
+</div>
+
+<!-- 3. Key Findings Section -->
+{% set findings = result.findings or [] %}
+{% set notable_findings = [] %}
+{% for f in findings %}
+    {% if f.status in ['HIGH_RISK', 'SUSPICIOUS'] or f.points > 0 %}
+        {% set _ = notable_findings.append(f) %}
+    {% endif %}
+{% endfor %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4 border-b border-gray-100 pb-3">
+        <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="alert-circle" class="w-5 h-5 text-red-600"></i> Key Forensic Findings
+        </h3>
+        <span class="text-xs font-semibold px-2.5 py-1 rounded-full {% if notable_findings %}bg-red-100 text-red-800{% else %}bg-green-100 text-green-800{% endif %}">
+            {{ notable_findings|length }} Notable Flag(s)
+        </span>
+    </div>
+
+    {% if notable_findings %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for f in notable_findings %}
+        <div class="p-4 rounded-xl border {% if f.status == 'HIGH_RISK' %}bg-red-50/40 border-red-200{% elif f.status == 'SUSPICIOUS' %}bg-amber-50/40 border-amber-200{% else %}bg-gray-50 border-gray-200{% endif %} flex flex-col justify-between">
+            <div>
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <span class="text-xs uppercase font-bold px-2 py-0.5 rounded {% if f.status == 'HIGH_RISK' %}bg-red-600 text-white{% elif f.status == 'SUSPICIOUS' %}bg-amber-500 text-white{% else %}bg-gray-600 text-white{% endif %}">
+                        {{ f.status }}
+                    </span>
+                    {% if f.points > 0 %}
+                    <span class="text-xs font-bold text-red-600 font-mono">+{{ f.points|int }} pts</span>
+                    {% endif %}
+                </div>
+                <h4 class="text-sm font-bold text-gray-900 mb-1">{{ f.title }}</h4>
+                <p class="text-xs text-gray-600 leading-relaxed">{{ f.explanation }}</p>
+            </div>
+            <div class="mt-3 text-[11px] text-gray-500 font-mono">
+                Scope: {{ f.category }} &bull; {{ f.check_name }}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="p-6 bg-gray-50 rounded-xl border border-gray-100 text-center">
+        <i data-feather="check-circle" class="w-8 h-8 text-green-500 mx-auto mb-2"></i>
+        <p class="text-sm font-bold text-gray-800">No high-risk or suspicious flags triggered</p>
+        <p class="text-xs text-gray-500 mt-1">Inspection completed with all indicators within expected variance.</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- 4. Indicators of Compromise (IOC) Intelligence Section -->
+{% set ti = (result.threat_intelligence if result else {}) or {} %}
+{% set ioc_data = (result.iocs if result else {}) or {} %}
+{% set total_iocs = ioc_data.total_iocs or 0 %}
+{% set counts_by_type = ioc_data.counts_by_type or {} %}
+{% set indicators = ioc_data.indicators or [] %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 border-b border-gray-100 pb-4">
+        <div>
+            <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <i data-feather="crosshair" class="w-5 h-5 text-indigo-600"></i> Indicators of Compromise (IOCs)
+            </h3>
+            <p class="text-xs text-gray-500 mt-0.5">
+                Normalized and deduplicated forensic artifacts with complete origin provenance.
+            </p>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Total: <span id="ioc-total-count">{{ total_iocs }}</span> Indicators
+            </span>
+        </div>
+    </div>
+
+    <!-- Type Counters Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 mb-6">
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+            <span class="text-[10px] font-bold uppercase text-gray-400 block">URLs</span>
+            <span class="text-lg font-bold text-gray-900 font-mono">{{ counts_by_type.get('URL', 0) }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+            <span class="text-[10px] font-bold uppercase text-gray-400 block">Domains</span>
+            <span class="text-lg font-bold text-gray-900 font-mono">{{ counts_by_type.get('DOMAIN', 0) }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+            <span class="text-[10px] font-bold uppercase text-gray-400 block">IP Addresses</span>
+            <span class="text-lg font-bold text-gray-900 font-mono">{{ counts_by_type.get('IPV4', 0) + counts_by_type.get('IPV6', 0) }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+            <span class="text-[10px] font-bold uppercase text-gray-400 block">Hashes</span>
+            <span class="text-lg font-bold text-gray-900 font-mono">{{ counts_by_type.get('SHA256', 0) + counts_by_type.get('MD5', 0) + counts_by_type.get('SHA1', 0) }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+            <span class="text-[10px] font-bold uppercase text-gray-400 block">Emails</span>
+            <span class="text-lg font-bold text-gray-900 font-mono">{{ counts_by_type.get('EMAIL', 0) }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 text-center">
+            <span class="text-[10px] font-bold uppercase text-gray-400 block">Commands / PS</span>
+            <span class="text-lg font-bold {% if counts_by_type.get('COMMAND', 0) + counts_by_type.get('POWERSHELL', 0) > 0 %}text-red-600{% else %}text-gray-900{% endif %} font-mono">
+                {{ counts_by_type.get('COMMAND', 0) + counts_by_type.get('POWERSHELL', 0) }}
+            </span>
+        </div>
+    </div>
+
+    <!-- Filter & Search Toolbar (Vanilla JS) -->
+    <div class="flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2 w-full sm:w-auto flex-1">
+            <div class="relative w-full sm:max-w-xs">
+                <input type="text" id="ioc-search-input" onkeyup="filterIOCs()" placeholder="Search value or source..." class="w-full text-xs pl-8 pr-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+                <i data-feather="search" class="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5"></i>
+            </div>
+            <select id="ioc-type-filter" onchange="filterIOCs()" class="text-xs px-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
+                <option value="ALL">All Types</option>
+                <option value="URL">URLs</option>
+                <option value="DOMAIN">Domains</option>
+                <option value="IPV4">IPv4</option>
+                <option value="IPV6">IPv6</option>
+                <option value="EMAIL">Emails</option>
+                <option value="SHA256">SHA-256</option>
+                <option value="MD5">MD5</option>
+                <option value="SHA1">SHA-1</option>
+                <option value="FILE_PATH">File Paths</option>
+                <option value="REGISTRY_PATH">Registry Keys</option>
+                <option value="COMMAND">Commands</option>
+                <option value="POWERSHELL">PowerShell</option>
+            </select>
+        </div>
+        <span class="text-xs text-gray-400">
+            Showing <span id="ioc-visible-count" class="font-bold text-gray-700">{{ indicators|length }}</span> items
+        </span>
+    </div>
+
+    <!-- IOC Table -->
+    {% if indicators %}
+    <div class="overflow-x-auto border border-gray-200 rounded-xl">
+        <table class="w-full text-left text-xs text-gray-600" id="ioc-table">
+            <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200">
+                <tr>
+                    <th class="px-4 py-2.5">Type</th>
+                    <th class="px-4 py-2.5">Indicator Value</th>
+                    <th class="px-4 py-2.5">Provenance Sources</th>
+                    <th class="px-4 py-2.5 text-center">Hits</th>
+                    <th class="px-4 py-2.5 text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                {% for ind in indicators %}
+                <tr class="hover:bg-gray-50/60 ioc-table-row" 
+                    data-ioc-type="{{ ind.type }}"
+                    data-ioc-val="{{ ind.value|e }}"
+                    data-ioc-norm="{{ (ind.normalized_value or ind.value)|e }}"
+                    data-ioc-orig="{{ (ind.original_value or ind.value)|e }}"
+                    data-ioc-src="{{ ind.sources|join(', ')|e }}"
+                    data-ioc-hits="{{ ind.occurrences }}"
+                    data-ioc-context="{% if ind.locations %}{{ ind.locations|join(', ')|e }}{% elif ind.extra and ind.extra.registered_domain %}Root: {{ ind.extra.registered_domain|e }}{% else %}Forensic extraction{% endif %}"
+                    data-ioc-ti="{% if ti.verdict %}{{ ti.verdict }}{% elif ti.status %}{{ ti.status }}{% else %}NOT_CONFIGURED{% endif %}">
+                    <td class="px-4 py-2.5 whitespace-nowrap">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase
+                            {% if ind.type in ['POWERSHELL', 'COMMAND'] %}bg-red-100 text-red-800
+                            {% elif ind.type in ['URL', 'DOMAIN'] %}bg-indigo-100 text-indigo-800
+                            {% elif ind.type in ['IPV4', 'IPV6'] %}bg-cyan-100 text-cyan-800
+                            {% elif ind.type in ['SHA256', 'MD5', 'SHA1'] %}bg-purple-100 text-purple-800
+                            {% elif ind.type == 'REGISTRY_PATH' %}bg-amber-100 text-amber-800
+                            {% else %}bg-gray-100 text-gray-800{% endif %}">
+                            {{ ind.type }}
+                        </span>
+                    </td>
+                    <td class="px-4 py-2.5 font-mono text-gray-900 break-all select-all font-medium max-w-md">
+                        {{ ind.value }}
+                        {% if ind.extra and ind.extra.registered_domain %}
+                        <span class="block text-[10px] text-gray-400 font-sans">Root: {{ ind.extra.registered_domain }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-2.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            {% for src in ind.sources %}
+                            <span class="px-2 py-0.5 bg-gray-100 border border-gray-200 text-gray-700 rounded text-[10px]">
+                                {{ src }}
+                            </span>
+                            {% endfor %}
+                        </div>
+                    </td>
+                    <td class="px-4 py-2.5 text-center font-bold text-gray-700 font-mono">
+                        {{ ind.occurrences }}
+                    </td>
+                    <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                        <button type="button" onclick="inspectIocRow(this.closest('tr'))" class="text-xs text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2 py-1 rounded transition-colors font-medium mr-1" title="View IOC Evidence Details">
+                            Inspect
+                        </button>
+                        <button type="button" onclick="copyToClipboard('{{ ind.value|e }}', this)" class="text-gray-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-gray-100 transition-colors" title="Copy to clipboard">
+                            <i data-feather="copy" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="p-6 bg-gray-50 rounded-xl border border-gray-100 text-center">
+        <i data-feather="search" class="w-8 h-8 text-gray-400 mx-auto mb-2"></i>
+        <p class="text-sm font-bold text-gray-800">No Indicators of Compromise Extracted</p>
+        <p class="text-xs text-gray-500 mt-1">Zero network, command, or script indicators identified in this sample.</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- 5. Threat Intelligence Enrichment Section -->
+{% set ti = result.threat_intelligence or {} %}
+{% set ti_results = ti.results or [] %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 border-b border-gray-100 pb-4">
+        <div>
+            <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <i data-feather="globe" class="w-5 h-5 text-teal-600"></i> Threat Intelligence Enrichment
+            </h3>
+            <p class="text-xs text-gray-500 mt-0.5">
+                External threat reputation correlation across adapter-based providers (VirusTotal, URLhaus, MalwareBazaar, AbuseIPDB, AlienVault OTX).
+            </p>
+        </div>
+        <div class="flex items-center gap-2">
+            {% if ti.status == 'NOT_CONFIGURED' %}
+                <span class="text-xs font-bold px-3 py-1 rounded-full bg-gray-100 text-gray-600 border border-gray-200">
+                    Not Configured
+                </span>
+            {% elif ti.status == 'LIMIT_REACHED' %}
+                <span class="text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                    Lookup Limit Reached
+                </span>
+            {% else %}
+                <span class="text-xs font-bold px-3 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+                    Enriched
+                </span>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if ti.status == 'NOT_CONFIGURED' or not ti_results %}
+    <div class="p-6 bg-gray-50 rounded-xl border border-gray-100 text-center">
+        <i data-feather="info" class="w-8 h-8 text-gray-400 mx-auto mb-2"></i>
+        <p class="text-sm font-bold text-gray-800">Threat intelligence enrichment is not configured</p>
+        <p class="text-xs text-gray-500 mt-1 max-w-md mx-auto">
+            Threat intelligence enrichment is not configured. Static forensic analysis remains available. Configure provider API keys in your environment (e.g. VT_API_KEY, ABUSEIPDB_API_KEY, OTX_API_KEY) to enable automated reputation lookups.
+        </p>
+    </div>
+    {% else %}
+    <!-- Consensus Summary Banner -->
+    <div class="p-4 rounded-xl border mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 {% if ti.verdict == 'MALICIOUS' %}bg-red-50/70 border-red-200{% elif ti.verdict == 'MIXED' %}bg-amber-50/70 border-amber-200{% elif ti.verdict == 'SUSPICIOUS' %}bg-amber-50/50 border-amber-200{% elif ti.verdict == 'CLEAN' %}bg-green-50/50 border-green-200{% else %}bg-gray-50 border-gray-200{% endif %}">
+        <div>
+            <div class="flex items-center gap-2 mb-1">
+                <span class="text-xs uppercase font-extrabold px-2.5 py-0.5 rounded {% if ti.verdict == 'MALICIOUS' %}bg-red-600 text-white{% elif ti.verdict == 'MIXED' %}bg-amber-600 text-white{% elif ti.verdict == 'SUSPICIOUS' %}bg-amber-500 text-white{% elif ti.verdict == 'CLEAN' %}bg-green-600 text-white{% else %}bg-gray-600 text-white{% endif %}">
+                    Consensus: {{ ti.verdict }}
+                </span>
+                {% if ti.conflict_detected %}
+                <span class="text-[11px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                    Conflicting Assessments
+                </span>
+                {% endif %}
+            </div>
+            <p class="text-xs text-gray-700">{{ ti.summary }}</p>
+        </div>
+        <div class="text-xs text-gray-500 font-mono whitespace-nowrap">
+            {{ ti.total_lookups }} query response(s)
+        </div>
+    </div>
+
+    <!-- Provider Results Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for r in ti_results %}
+        <div class="p-4 bg-gray-50/70 rounded-xl border border-gray-200 flex flex-col justify-between">
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+                        <i data-feather="shield" class="w-3.5 h-3.5 text-gray-500"></i> {{ r.provider }}
+                    </span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase {% if r.verdict == 'MALICIOUS' %}bg-red-100 text-red-800{% elif r.verdict == 'SUSPICIOUS' %}bg-amber-100 text-amber-800{% elif r.verdict == 'CLEAN' %}bg-green-100 text-green-800{% else %}bg-gray-100 text-gray-600{% endif %}">
+                        {{ r.verdict }}
+                    </span>
+                </div>
+                <div class="text-xs mb-1.5">
+                    <span class="text-gray-400 font-bold uppercase text-[10px]">{{ r.ioc_type }}:</span>
+                    <span class="font-mono text-gray-800 break-all select-all">{{ r.ioc }}</span>
+                </div>
+                <p class="text-xs text-gray-700 mb-2"><strong>Detections:</strong> {{ r.detections }}</p>
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-gray-400 border-t border-gray-200/60 pt-2 font-mono">
+                <span>{{ r.checked_at[:19].replace('T', ' ') if r.checked_at else 'Active' }} UTC</span>
+                <span class="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-500">
+                    {{ 'Cached' if r.cached else 'Fresh' }}
+                </span>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+
+<!-- Analysis Grids: File Type & Entropy -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+    
+    <!-- CARD 1: File Type & Structure -->
+    {% set ft = result.file_type or {} %}
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
+        <div>
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-base font-bold text-gray-900 flex items-center gap-2">
+                    <i data-feather="layers" class="w-5 h-5 text-gray-500"></i> File Type & Structure
+                </h3>
+                {% if ft.is_mismatch %}
+                    <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-red-100 text-red-800 flex items-center gap-1">
+                        <i data-feather="alert-circle" class="w-3 h-3"></i> Extension Mismatch
+                    </span>
+                {% else %}
+                    <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-green-100 text-green-800 flex items-center gap-1">
+                        <i data-feather="check" class="w-3 h-3"></i> Verified Structure
+                    </span>
+                {% endif %}
+            </div>
+
+            <div class="space-y-3 text-sm">
+                <div class="flex justify-between py-2 border-b border-gray-100">
+                    <span class="text-gray-500">Declared Extension:</span>
+                    <span class="font-mono font-semibold text-gray-800">{{ ft.declared_extension or 'None' }}</span>
+                </div>
+                <div class="flex justify-between py-2 border-b border-gray-100">
+                    <span class="text-gray-500">Detected Format:</span>
+                    <span class="font-semibold text-gray-900">{{ ft.detected_format or scan.detected_file_type }}</span>
+                </div>
+                <div class="flex justify-between py-2 border-b border-gray-100">
+                    <span class="text-gray-500">Detected MIME Type:</span>
+                    <span class="font-mono text-gray-700 text-xs">{{ ft.detected_mime or scan.detected_mime_type }}</span>
+                </div>
+                <div class="flex justify-between py-2 border-b border-gray-100">
+                    <span class="text-gray-500">Archive Container:</span>
+                    <span class="font-semibold {% if ft.is_archive %}text-purple-600{% else %}text-gray-600{% endif %}">
+                        {{ 'Yes (Container format)' if ft.is_archive else 'No' }}
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        {% if ft.is_mismatch %}
+        <div class="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800">
+            <strong>Forensic Indicator:</strong> {{ ft.mismatch_details }}
+        </div>
+        {% else %}
+        <div class="mt-4 p-3 bg-gray-50 border border-gray-100 rounded-xl text-xs text-gray-600">
+            Binary signature matches declared extension. Structure parsing valid.
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- CARD 2: Shannon Entropy Analysis -->
+    {% set ent = result.entropy or {} %}
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
+        <div>
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-base font-bold text-gray-900 flex items-center gap-2">
+                    <i data-feather="activity" class="w-5 h-5 text-gray-500"></i> Shannon Entropy Analysis
+                </h3>
+                {% if ent.entropy and ent.entropy >= 7.5 %}
+                    <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-red-100 text-red-800">
+                        Very High ({{ ent.entropy }} bits/byte)
+                    </span>
+                {% elif ent.entropy and ent.entropy >= 7.0 %}
+                    <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-amber-100 text-amber-800">
+                        High ({{ ent.entropy }} bits/byte)
+                    </span>
+                {% else %}
+                    <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-green-100 text-green-800">
+                        Normal ({{ ent.entropy or 0 }} bits/byte)
+                    </span>
+                {% endif %}
+            </div>
+
+            <div class="text-center py-3">
+                <div class="text-4xl font-extrabold text-gray-900 font-mono">
+                    {{ ent.entropy or 0 }} <span class="text-sm font-medium text-gray-400">bits/byte</span>
+                </div>
+                <p class="text-xs text-gray-500 mt-1">Scale: 0.00 (sparse/uniform) to 8.00 (completely random)</p>
+            </div>
+
+            <!-- Entropy Gauge Bar -->
+            <div class="w-full bg-gray-200 rounded-full h-3 mt-2 overflow-hidden">
+                {% set ent_pct = ((ent.entropy or 0) / 8.0 * 100)|round %}
+                <div class="h-3 rounded-full {% if ent.entropy and ent.entropy >= 7.5 %}bg-red-500{% elif ent.entropy and ent.entropy >= 7.0 %}bg-amber-500{% else %}bg-green-500{% endif %}" style="width: {{ ent_pct }}%"></div>
+            </div>
+            <div class="flex justify-between text-[10px] text-gray-400 font-semibold mt-1">
+                <span>0.0 Plain Text</span>
+                <span>6.0 Code</span>
+                <span>7.2 Compressed</span>
+                <span>8.0 Encrypted/Packed</span>
+            </div>
+
+            <p class="text-xs text-gray-700 mt-4 leading-relaxed bg-gray-50 p-3 rounded-xl border border-gray-100">
+                <strong>Interpretation:</strong> {{ ent.interpretation or "Entropy measured within expected variance." }}
+            </p>
+        </div>
+
+        <p class="text-[11px] text-gray-400 italic mt-3">
+            * Forensic Notice: High entropy alone is not proof of malware; encrypted files, images, and archives naturally exhibit elevated entropy.
+        </p>
+    </div>
+</div>
+
+{# CARD 3: Archive Analysis & File Tree (If archive data exists) #}
+{% set arch = result.archive or {} %}
+{% if arch.is_archive %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="archive" class="w-5 h-5 text-gray-500"></i> Archive Inspection & File Tree
+        </h3>
+        {% if arch.limits_exceeded %}
+            <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-red-100 text-red-800">
+                Resource Bounds Exceeded
+            </span>
+        {% else %}
+            <span class="px-2.5 py-1 text-xs font-bold rounded-full bg-blue-100 text-blue-800">
+                Safe Static Unrolling
+            </span>
+        {% endif %}
+    </div>
+
+    <!-- Archive Stats Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6 text-center">
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-[11px] font-bold uppercase text-gray-400 block">Total Entries</span>
+            <span class="text-xl font-bold text-gray-900">{{ arch.entry_count }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-[11px] font-bold uppercase text-gray-400 block">Nested Archives</span>
+            <span class="text-xl font-bold {% if arch.nested_archive_count > 0 %}text-purple-600{% else %}text-gray-900{% endif %}">
+                {{ arch.nested_archive_count }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-[11px] font-bold uppercase text-gray-400 block">Executables</span>
+            <span class="text-xl font-bold {% if arch.executable_count > 0 %}text-red-600{% else %}text-gray-900{% endif %}">
+                {{ arch.executable_count }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-[11px] font-bold uppercase text-gray-400 block">Scripts</span>
+            <span class="text-xl font-bold {% if arch.script_count > 0 %}text-amber-600{% else %}text-gray-900{% endif %}">
+                {{ arch.script_count }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-[11px] font-bold uppercase text-gray-400 block">Uncompressed</span>
+            <span class="text-xl font-bold text-gray-900 font-mono">
+                {{ (arch.total_uncompressed_size / 1024)|round(1) }} KB
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-[11px] font-bold uppercase text-gray-400 block">Ratio</span>
+            <span class="text-xl font-bold text-gray-900 font-mono">{{ arch.compression_ratio }}x</span>
+        </div>
+    </div>
+
+    <!-- Normalized File Tree Table -->
+    <div class="overflow-x-auto border border-gray-200 rounded-xl">
+        <table class="w-full text-left text-xs text-gray-600">
+            <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200">
+                <tr>
+                    <th class="px-4 py-2.5">Member Path</th>
+                    <th class="px-4 py-2.5">Type / Category</th>
+                    <th class="px-4 py-2.5">Uncompressed Size</th>
+                    <th class="px-4 py-2.5">Compressed</th>
+                    <th class="px-4 py-2.5">Depth</th>
+                    <th class="px-4 py-2.5">CRC</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 font-mono">
+                {% for node in arch.file_tree %}
+                <tr class="hover:bg-gray-50/60 {% if node.is_executable %}bg-red-50/30{% elif node.is_script %}bg-amber-50/30{% endif %}">
+                    <td class="px-4 py-2 text-gray-900 font-medium flex items-center gap-2">
+                        {% if node.is_dir %}
+                            <i data-feather="folder" class="w-3.5 h-3.5 text-amber-500"></i>
+                        {% elif node.is_nested_archive %}
+                            <i data-feather="archive" class="w-3.5 h-3.5 text-purple-600"></i>
+                        {% elif node.is_executable %}
+                            <i data-feather="cpu" class="w-3.5 h-3.5 text-red-600"></i>
+                        {% elif node.is_script %}
+                            <i data-feather="code" class="w-3.5 h-3.5 text-amber-600"></i>
+                        {% else %}
+                            <i data-feather="file" class="w-3.5 h-3.5 text-gray-400"></i>
+                        {% endif %}
+                        <span class="truncate max-w-md" title="{{ node.path }}">{{ node.path }}</span>
+                    </td>
+                    <td class="px-4 py-2">
+                        {% if node.is_executable %}
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800 uppercase">Executable</span>
+                        {% elif node.is_script %}
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 uppercase">Script</span>
+                        {% elif node.is_nested_archive %}
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 uppercase">Nested ZIP</span>
+                        {% elif node.is_dir %}
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-600">DIRECTORY</span>
+                        {% else %}
+                            <span class="text-gray-500">{{ node.extension or 'data' }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-2">{{ node.uncompressed_size }} B</td>
+                    <td class="px-4 py-2">{{ node.compressed_size }} B</td>
+                    <td class="px-4 py-2">L{{ node.depth }}</td>
+                    <td class="px-4 py-2 text-gray-400">{{ node.crc }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{# CARD: PE / Executable Static Analysis (If PE binary) #}
+{% set pe = result.pe or {} %}
+{% if pe.is_pe %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-6 border-b border-gray-100 pb-4">
+        <div>
+            <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <i data-feather="cpu" class="w-5 h-5 text-red-600"></i> PE / Executable Static Analysis
+            </h3>
+            <p class="text-xs text-gray-500 mt-0.5">Binary structural parsing, header characteristics, and import telemetry.</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-gray-100 text-gray-800">
+                {{ pe.format }}
+            </span>
+            {% if pe.is_signed %}
+                <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-green-100 text-green-800 flex items-center gap-1">
+                    <i data-feather="check-shield" class="w-3.5 h-3.5"></i> Authenticode Present
+                </span>
+            {% else %}
+                <span class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-gray-200 text-gray-700">
+                    Unsigned Binary
+                </span>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- PE Header Overview Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6 text-sm">
+        <div class="p-3.5 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-xs font-bold uppercase tracking-wider text-gray-400 block mb-1">Architecture</span>
+            <span class="font-bold text-gray-900">{{ pe.architecture }}</span>
+        </div>
+        <div class="p-3.5 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-xs font-bold uppercase tracking-wider text-gray-400 block mb-1">Subsystem</span>
+            <span class="font-bold text-gray-900 truncate block" title="{{ pe.subsystem }}">{{ pe.subsystem }}</span>
+        </div>
+        <div class="p-3.5 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-xs font-bold uppercase tracking-wider text-gray-400 block mb-1">Entry Point</span>
+            <span class="font-mono font-bold text-red-700">{{ pe.entry_point }}</span>
+            <span class="text-[10px] text-gray-500 block">in {{ pe.entry_point_section }}</span>
+        </div>
+        <div class="p-3.5 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-xs font-bold uppercase tracking-wider text-gray-400 block mb-1">Image Base</span>
+            <span class="font-mono font-bold text-gray-900">{{ pe.image_base }}</span>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8 text-xs text-gray-600">
+        <div>
+            <span class="text-gray-400 block uppercase font-semibold">PE Header Timestamp</span>
+            <span class="font-mono text-gray-800">{{ pe.timestamp_utc[:19].replace('T', ' ') if pe.timestamp_utc else 'N/A' }} UTC</span>
+            <span class="text-[10px] text-gray-400 block italic">* Metadata only (malleable)</span>
+        </div>
+        <div>
+            <span class="text-gray-400 block uppercase font-semibold">Sections Count</span>
+            <span class="font-bold text-gray-800">{{ pe.sections_count }}</span>
+        </div>
+        <div>
+            <span class="text-gray-400 block uppercase font-semibold">Imports Telemetry</span>
+            <span class="font-bold text-gray-800">{{ pe.imports_total_count }} APIs ({{ pe.imports_dll_count }} DLLs)</span>
+        </div>
+        <div>
+            <span class="text-gray-400 block uppercase font-semibold">Overlay Status</span>
+            {% if pe.overlay_detected %}
+                <span class="text-amber-600 font-bold">Detected ({{ pe.overlay_size }} bytes)</span>
+            {% else %}
+                <span class="text-gray-500">None detected</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- PE Sections Breakdown -->
+    <h4 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+        <i data-feather="layers" class="w-4 h-4 text-gray-500"></i> Section Headers & Permissions
+    </h4>
+    <div class="overflow-x-auto border border-gray-200 rounded-xl mb-8">
+        <table class="w-full text-left text-xs text-gray-600">
+            <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200 font-semibold">
+                <tr>
+                    <th class="px-4 py-2.5">Section Name</th>
+                    <th class="px-4 py-2.5">Permissions</th>
+                    <th class="px-4 py-2.5">Virtual Addr</th>
+                    <th class="px-4 py-2.5">Virtual Size</th>
+                    <th class="px-4 py-2.5">Raw Size</th>
+                    <th class="px-4 py-2.5">Raw Offset</th>
+                    <th class="px-4 py-2.5">Entropy</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 font-mono">
+                {% for sec in pe.sections %}
+                <tr class="hover:bg-gray-50/70 {% if sec.is_rwx %}bg-red-50/40{% endif %}">
+                    <td class="px-4 py-2 font-bold text-gray-900 flex items-center gap-2">
+                        <span>{{ sec.name }}</span>
+                        {% if sec.is_entry_point %}
+                            <span class="px-1.5 py-0.5 rounded text-[10px] bg-red-100 text-red-800 font-sans font-bold">EP</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-2">
+                        {% if sec.is_rwx %}
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-600 text-white font-sans">RWX (Alert)</span>
+                        {% else %}
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-800 font-sans">{{ sec.permissions }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-2">{{ sec.virtual_address }}</td>
+                    <td class="px-4 py-2">{{ sec.virtual_size }} B</td>
+                    <td class="px-4 py-2">{{ sec.raw_size }} B</td>
+                    <td class="px-4 py-2">{% if sec.raw_offset is not none %}0x{{ "%x"|format(sec.raw_offset) if sec.raw_offset is number else sec.raw_offset }}{% else %}—{% endif %}</td>
+                    <td class="px-4 py-2 font-bold {% if sec.entropy >= 7.5 %}text-red-600{% elif sec.entropy >= 7.0 %}text-amber-600{% else %}text-gray-700{% endif %}">
+                        {{ sec.entropy }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Correlated Capabilities (If Any) -->
+    {% if pe.correlated_capabilities %}
+    <div class="mb-6 space-y-3">
+        <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="target" class="w-4 h-4 text-red-600"></i> Correlated Threat Capabilities
+        </h4>
+        {% for cap in pe.correlated_capabilities %}
+        <div class="p-4 rounded-xl border border-red-200 bg-red-50/60 flex items-start gap-3">
+            <div class="w-8 h-8 rounded-lg bg-red-100 text-red-700 flex items-center justify-center flex-shrink-0 mt-0.5">
+                <i data-feather="alert-octagon" class="w-4 h-4"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-red-800">{{ cap.name }}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full font-bold bg-red-600 text-white">CAPABILITY</span>
+                </div>
+                <p class="text-xs text-red-900 mt-1 leading-relaxed">{{ cap.description }}</p>
+                <div class="mt-2 flex items-center gap-2 flex-wrap">
+                    <span class="text-[11px] font-semibold text-gray-600">Observed Import Primitives:</span>
+                    {% for m_api in cap.matched_apis %}
+                    <span class="font-mono text-[11px] bg-white border border-red-200 text-red-700 px-2 py-0.5 rounded">
+                        {{ m_api }}
+                    </span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Suspicious APIs Observation Table -->
+    {% if pe.suspicious_apis %}
+    <h4 class="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
+        <i data-feather="alert-circle" class="w-4 h-4 text-amber-500"></i> Suspicious Imported APIs ({{ pe.suspicious_apis|length }})
+    </h4>
+    <div class="overflow-x-auto border border-gray-200 rounded-xl mb-6">
+        <table class="w-full text-left text-xs text-gray-600">
+            <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200 font-semibold">
+                <tr>
+                    <th class="px-4 py-2.5">API Name</th>
+                    <th class="px-4 py-2.5">Imported DLL</th>
+                    <th class="px-4 py-2.5">Category</th>
+                    <th class="px-4 py-2.5">Technical Description</th>
+                    <th class="px-4 py-2.5">Severity</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                {% for api in pe.suspicious_apis %}
+                <tr class="hover:bg-gray-50/70">
+                    <td class="px-4 py-2.5 font-mono font-bold text-gray-900">{{ api.api }}</td>
+                    <td class="px-4 py-2.5 font-mono text-gray-600">{{ api.dll }}</td>
+                    <td class="px-4 py-2.5 font-semibold text-gray-800">{{ api.category }}</td>
+                    <td class="px-4 py-2.5 text-gray-600 leading-normal">{{ api.description }}</td>
+                    <td class="px-4 py-2.5">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if api.severity == 'HIGH_RISK' %}bg-red-100 text-red-800{% else %}bg-amber-100 text-amber-800{% endif %} uppercase">
+                            {{ api.severity }}
+                        </span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    <!-- Resources & Exports Summary -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div class="p-4 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="font-bold text-gray-900 block mb-1">Embedded Resources ({{ pe.resources_total }})</span>
+            {% if pe.resource_types %}
+            <div class="flex items-center gap-2 flex-wrap mt-2">
+                {% for r_type, r_cnt in pe.resource_types.items() %}
+                <span class="bg-white border border-gray-200 text-gray-700 px-2 py-1 rounded font-mono">
+                    {{ r_type }}: {{ r_cnt }}
+                </span>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-gray-400 mt-1">No resource directory found.</p>
+            {% endif %}
+            {% if pe.has_embedded_pe %}
+            <p class="text-red-700 font-bold mt-2 flex items-center gap-1">
+                <i data-feather="alert-triangle" class="w-3.5 h-3.5"></i> Embedded PE ('MZ') binary detected in resources!
+            </p>
+            {% endif %}
+        </div>
+
+        <div class="p-4 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="font-bold text-gray-900 block mb-1">Exported Functions ({{ pe.exports_count }})</span>
+            {% if pe.exports %}
+            <div class="flex items-center gap-2 flex-wrap mt-2">
+                {% for exp in pe.exports %}
+                <span class="bg-white border border-gray-200 text-gray-700 px-2 py-1 rounded font-mono">
+                    {{ exp }}
+                </span>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-gray-400 mt-1">Binary contains zero exported symbols (typical for executables).</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{# PDF STATIC ANALYSIS CARD #}
+{% set pdf = result.pdf or {} %}
+{% if pdf.is_pdf %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4 border-b border-gray-100 pb-3">
+        <h3 class="text-base font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="file-text" class="w-5 h-5 text-red-600"></i> PDF Document Static Dissection &amp; PDF Static Analysis
+        </h3>
+        <span class="text-xs font-mono font-semibold px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg">
+            Format: PDF {% if pdf.version is defined and pdf.version %}(v{{ pdf.version }}){% endif %}
+        </span>
+    </div>
+
+    <!-- Summary Metrics Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-xs mb-6">
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">Pages</span>
+            <span class="font-bold text-gray-900 text-sm">{{ pdf.page_count if (pdf.page_count is defined and pdf.page_count is not none) else "N/A" }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">JavaScript</span>
+            {% if pdf.has_javascript is defined and pdf.has_javascript %}
+                <span class="text-amber-600 font-bold text-sm flex items-center gap-1">
+                    <i data-feather="alert-circle" class="w-3.5 h-3.5"></i> Detected
+                </span>
+            {% else %}
+                <span class="text-gray-600 font-semibold text-sm">Not Detected</span>
+            {% endif %}
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">Embedded Files</span>
+            {% set ef_cnt = pdf.embedded_files_count if pdf.embedded_files_count is defined else (pdf.embedded_files|length if pdf.embedded_files is defined else 0) %}
+            <span class="font-bold {% if ef_cnt > 0 %}text-amber-600{% else %}text-gray-800{% endif %} text-sm">
+                {{ ef_cnt }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">External URLs</span>
+            {% set url_cnt = pdf.urls_count if pdf.urls_count is defined else (pdf.urls|length if pdf.urls is defined else 0) %}
+            <span class="font-bold {% if url_cnt > 0 %}text-amber-600{% else %}text-gray-800{% endif %} text-sm">
+                {{ url_cnt }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">Launch Actions</span>
+            {% set la_cnt = pdf.launch_actions_count if pdf.launch_actions_count is defined else 0 %}
+            <span class="font-bold {% if la_cnt > 0 %}text-red-600{% else %}text-gray-800{% endif %} text-sm">
+                {{ la_cnt }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">Encryption</span>
+            <span class="font-bold text-gray-800 text-sm">{{ "Yes" if (pdf.is_encrypted is defined and pdf.is_encrypted) else "No" }}</span>
+        </div>
+    </div>
+
+    <!-- Document Metadata -->
+    {% if pdf.metadata %}
+    <div class="mb-6">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-1.5">
+            <i data-feather="info" class="w-3.5 h-3.5"></i> Document Metadata
+        </h4>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
+                <div class="flex justify-between"><span class="text-gray-500">Title:</span> <span class="font-semibold text-gray-800 truncate">{{ pdf.metadata.title or "—" }}</span></div>
+                <div class="flex justify-between"><span class="text-gray-500">Author:</span> <span class="font-semibold text-gray-800 truncate">{{ pdf.metadata.author or "—" }}</span></div>
+                <div class="flex justify-between"><span class="text-gray-500">Subject:</span> <span class="font-semibold text-gray-800 truncate">{{ pdf.metadata.subject or "—" }}</span></div>
+            </div>
+            <div class="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
+                <div class="flex justify-between"><span class="text-gray-500">Creator:</span> <span class="font-semibold text-gray-800 truncate">{{ pdf.metadata.creator or "—" }}</span></div>
+                <div class="flex justify-between"><span class="text-gray-500">Producer:</span> <span class="font-semibold text-gray-800 truncate">{{ pdf.metadata.producer or "—" }}</span></div>
+                <div class="flex justify-between"><span class="text-gray-500">Creation Date:</span> <span class="font-mono text-gray-700">{{ pdf.metadata.creation_date or "—" }}</span></div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- External URLs Table -->
+    {% if pdf.urls %}
+    <div class="mb-6">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-amber-700 mb-2 flex items-center gap-1.5">
+            <i data-feather="link" class="w-3.5 h-3.5"></i> Extracted External URLs / URI Indicators ({{ pdf.urls|length }})
+        </h4>
+        <div class="overflow-x-auto border border-amber-200 rounded-xl bg-amber-50/30">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-amber-100/60 uppercase text-amber-900 border-b border-amber-200 font-semibold">
+                    <tr>
+                        <th class="px-4 py-2">Indicator URL (Not Contacted)</th>
+                        <th class="px-4 py-2">Page</th>
+                        <th class="px-4 py-2">Source Type</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-amber-100/80 font-mono">
+                    {% for u in pdf.urls %}
+                    <tr>
+                        <td class="px-4 py-2 text-gray-900 break-all select-all">{{ u.url }}</td>
+                        <td class="px-4 py-2 text-gray-600">{{ u.page if u.page is not none else "Doc" }}</td>
+                        <td class="px-4 py-2 text-gray-600 uppercase text-[10px] font-sans">{{ u.type }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Embedded Files Table -->
+    {% if pdf.embedded_files %}
+    <div class="mb-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2 flex items-center gap-1.5">
+            <i data-feather="paperclip" class="w-3.5 h-3.5"></i> Embedded File Streams ({{ pdf.embedded_files|length }})
+        </h4>
+        <div class="overflow-x-auto border border-gray-200 rounded-xl">
+            <table class="w-full text-left text-xs text-gray-600">
+                <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200 font-semibold">
+                    <tr>
+                        <th class="px-4 py-2">Filename / Identifier</th>
+                        <th class="px-4 py-2">Size</th>
+                        <th class="px-4 py-2">XREF Object ID</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 font-mono">
+                    {% for ef in pdf.embedded_files %}
+                    <tr>
+                        <td class="px-4 py-2 font-bold text-gray-900">{{ ef.name }}</td>
+                        <td class="px-4 py-2">{{ ef.size }} bytes</td>
+                        <td class="px-4 py-2 text-gray-500">xref #{{ ef.xref }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{# OFFICE DOCUMENT ANALYSIS CARD #}
+{% set office = result.office or {} %}
+{% if office.is_office %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4 border-b border-gray-100 pb-3">
+        <h3 class="text-base font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="file" class="w-5 h-5 text-blue-600"></i> Office Document / OLE Static Dissection
+        </h3>
+        <span class="text-xs font-mono font-semibold px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg">
+            Format: {{ office.format if office.format is defined else (office.detected_format if office.detected_format is defined else 'Office Document') }}
+        </span>
+    </div>
+
+    <!-- Summary Metrics Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-xs mb-6">
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">Format</span>
+            <span class="font-bold text-gray-900 text-sm">{{ office.format if office.format is defined else (office.detected_format if office.detected_format is defined else 'Office Document') }}</span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">VBA Macros</span>
+            {% set has_vba = office.vba_detected if office.vba_detected is defined else (office.has_vba_macros if office.has_vba_macros is defined else False) %}
+            {% if has_vba %}
+                <span class="text-red-600 font-bold text-sm flex items-center gap-1">
+                    <i data-feather="alert-octagon" class="w-3.5 h-3.5"></i> Detected
+                </span>
+            {% else %}
+                <span class="text-gray-600 font-semibold text-sm">None Detected</span>
+            {% endif %}
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">VBA Modules</span>
+            {% set vba_cnt = office.vba_modules_count if office.vba_modules_count is defined else (office.macro_streams|length if office.macro_streams is defined else 0) %}
+            <span class="font-bold {% if vba_cnt > 0 %}text-red-600{% else %}text-gray-800{% endif %} text-sm">
+                {{ vba_cnt }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">OLE Objects</span>
+            {% set emb_cnt = office.embedded_objects_count if office.embedded_objects_count is defined else (office.embedded_objects|length if office.embedded_objects is defined else 0) %}
+            <span class="font-bold {% if emb_cnt > 0 %}text-amber-600{% else %}text-gray-800{% endif %} text-sm">
+                {{ emb_cnt }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">External Rel</span>
+            {% set ext_cnt = office.external_relationships_count if office.external_relationships_count is defined else (office.external_relationships|length if office.external_relationships is defined else 0) %}
+            <span class="font-bold {% if ext_cnt > 0 %}text-amber-600{% else %}text-gray-800{% endif %} text-sm">
+                {{ ext_cnt }}
+            </span>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <span class="text-gray-400 block uppercase font-semibold">Hyperlinks</span>
+            {% set hl_cnt = office.hyperlinks_count if office.hyperlinks_count is defined else (office.hyperlinks|length if office.hyperlinks is defined else 0) %}
+            <span class="font-bold text-gray-800 text-sm">{{ hl_cnt }}</span>
+        </div>
+    </div>
+
+    <!-- Auto-run & Suspicious Keywords Indicators -->
+    {% if (office.auto_run_indicators is defined and office.auto_run_indicators) or (office.suspicious_keywords is defined and office.suspicious_keywords) %}
+    <div class="p-4 mb-6 rounded-xl border border-red-200 bg-red-50/50 space-y-3">
+        {% if office.auto_run_indicators is defined and office.auto_run_indicators %}
+        <div>
+            <span class="text-xs font-bold text-red-800 uppercase tracking-wide block mb-1">
+                Auto-Execution Macro Indicators Detected:
+            </span>
+            <div class="flex items-center gap-2 flex-wrap">
+                {% for trig in office.auto_run_indicators %}
+                <span class="px-2 py-0.5 rounded font-mono text-xs font-bold bg-red-600 text-white">
+                    {{ trig }}
+                </span>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+        {% if office.suspicious_keywords is defined and office.suspicious_keywords %}
+        <div>
+            <span class="text-xs font-bold text-red-700 uppercase tracking-wide block mb-1">
+                Suspicious API / Capability Indicators in VBA:
+            </span>
+            <div class="flex items-center gap-2 flex-wrap">
+                {% for kw in office.suspicious_keywords %}
+                <span class="px-2 py-0.5 rounded font-mono text-xs bg-white border border-red-200 text-red-700">
+                    {{ kw }}
+                </span>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- External Relationships Table -->
+    {% if office.external_relationships is defined and office.external_relationships %}
+    <div class="mb-6">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-amber-700 mb-2 flex items-center gap-1.5">
+            <i data-feather="external-link" class="w-3.5 h-3.5"></i> External Package Relationships ({{ office.external_relationships|length }})
+        </h4>
+        <div class="overflow-x-auto border border-amber-200 rounded-xl bg-amber-50/30">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-amber-100/60 uppercase text-amber-900 border-b border-amber-200 font-semibold">
+                    <tr>
+                        <th class="px-4 py-2">External Target (Not Contacted)</th>
+                        <th class="px-4 py-2">Relationship Type</th>
+                        <th class="px-4 py-2">Source Part</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-amber-100/80 font-mono">
+                    {% for rel in office.external_relationships %}
+                    <tr>
+                        <td class="px-4 py-2 text-gray-900 break-all select-all font-semibold">{{ rel.target }}</td>
+                        <td class="px-4 py-2 text-gray-600 text-[10px]">{{ rel.type.split('/')[-1] }}</td>
+                        <td class="px-4 py-2 text-gray-500">{{ rel.source_part }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Hyperlinks Table -->
+    {% if office.hyperlinks %}
+    <div class="mb-6">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2 flex items-center gap-1.5">
+            <i data-feather="link-2" class="w-3.5 h-3.5"></i> Extracted Document Hyperlinks ({{ office.hyperlinks|length }})
+        </h4>
+        <div class="overflow-x-auto border border-gray-200 rounded-xl">
+            <table class="w-full text-left text-xs text-gray-600">
+                <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200 font-semibold">
+                    <tr>
+                        <th class="px-4 py-2">Hyperlink Target URL</th>
+                        <th class="px-4 py-2">Source Part</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 font-mono">
+                    {% for hl in office.hyperlinks %}
+                    <tr>
+                        <td class="px-4 py-2 text-gray-900 break-all select-all">{{ hl.url }}</td>
+                        <td class="px-4 py-2 text-gray-500">{{ hl.source_part }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Embedded OLE Objects -->
+    {% if office.embedded_objects is defined and office.embedded_objects %}
+    <div class="mb-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2 flex items-center gap-1.5">
+            <i data-feather="package" class="w-3.5 h-3.5"></i> Embedded OLE / Binary Objects ({{ office.embedded_objects|length }})
+        </h4>
+        <div class="overflow-x-auto border border-gray-200 rounded-xl">
+            <table class="w-full text-left text-xs text-gray-600">
+                <thead class="bg-gray-50 uppercase text-gray-500 border-b border-gray-200 font-semibold">
+                    <tr>
+                        <th class="px-4 py-2">Package Path</th>
+                        <th class="px-4 py-2">Size</th>
+                        <th class="px-4 py-2">Type / Assessment</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 font-mono">
+                    {% for obj in office.embedded_objects %}
+                    <tr>
+                        <td class="px-4 py-2 font-bold text-gray-900">{{ obj.path }}</td>
+                        <td class="px-4 py-2">{{ obj.size }} bytes</td>
+                        <td class="px-4 py-2">
+                            {% if obj.is_pe %}
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-600 text-white font-sans">Embedded PE ('MZ')</span>
+                            {% else %}
+                                <span class="text-gray-500 text-[10px] font-sans">OLE / Data Stream</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{# YARA DETECTION CARD #}
+{% set yara = result.yara or {} %}
+{% if yara and yara.rules_loaded is defined %}
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4 border-b border-gray-100 pb-3">
+        <h3 class="text-base font-bold text-gray-900 flex items-center gap-2">
+            <i data-feather="search" class="w-5 h-5 text-indigo-600"></i> YARA Pattern Matching &amp; YARA Static Pattern Detection
+        </h3>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg font-mono">
+                Rules Loaded: <strong>{{ yara.rules_loaded }}</strong>
+            </span>
+            <span class="px-2.5 py-1 {% if yara.rules_matched > 0 %}bg-red-100 text-red-800{% else %}bg-green-100 text-green-800{% endif %} rounded-lg font-mono font-bold">
+                Rules Matched: <strong>{{ yara.rules_matched }}</strong>
+            </span>
+        </div>
+    </div>
+
+    {% if yara.matches %}
+    <div class="space-y-4">
+        {% for match in yara.matches %}
+        <div class="p-4 rounded-xl border border-red-200 bg-red-50/50 space-y-2">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded text-[10px] font-bold {% if match.severity == 'HIGH_RISK' %}bg-red-600 text-white{% elif match.severity == 'SUSPICIOUS' %}bg-amber-500 text-white{% else %}bg-gray-600 text-white{% endif %} uppercase">
+                        {{ match.severity }}
+                    </span>
+                    <span class="font-mono text-sm font-bold text-gray-900">{{ match.rule_id }}</span>
+                    {% if match.category %}
+                    <span class="text-xs text-gray-500 font-semibold">&bull; {{ match.category }}</span>
+                    {% endif %}
+                </div>
+                {% if match.tags %}
+                <div class="flex items-center gap-1">
+                    {% for tag in match.tags %}
+                    <span class="text-[10px] px-2 py-0.5 bg-white border border-gray-200 text-gray-600 rounded">
+                        #{{ tag }}
+                    </span>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+
+            {% if match.description %}
+            <p class="text-xs text-gray-700 leading-relaxed">{{ match.description }}</p>
+            {% endif %}
+
+            {% if match.strings %}
+            <div class="mt-2 text-[11px] font-mono text-gray-700 bg-white p-2.5 rounded-lg border border-red-200/60 overflow-x-auto space-y-1">
+                <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Matched String Indicators:</div>
+                {% for str_match in match.strings %}
+                <div class="text-xs">
+                    <span class="text-red-700 font-semibold">{{ str_match.identifier or "$match" }}:</span>
+                    <span class="text-gray-900 select-all">"{{ str_match.data }}"</span>
+                    {% if str_match.offset is not none %}
+                    <span class="text-gray-400 text-[10px]">(offset: {{ str_match.offset }})</span>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="p-6 bg-gray-50 rounded-xl border border-gray-100 text-center">
+        <i data-feather="check-circle" class="w-8 h-8 text-green-500 mx-auto mb-2"></i>
+        <p class="text-sm font-bold text-gray-800">No configured YARA pattern matched</p>
+        <p class="text-xs text-gray-500 mt-1 max-w-md mx-auto">
+            The sample was evaluated against {{ yara.rules_loaded }} local YARA rules. Zero patterns triggered. (Note: Non-matching does not guarantee benign status.)
+        </p>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- CARD 4: Normalized Forensic Findings Audit Trail -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+        <div>
+            <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <i data-feather="list" class="w-5 h-5 text-gray-500"></i> Normalized Forensic Findings Audit Trail
+            </h3>
+            <p class="text-xs text-gray-500 mt-0.5">Chronological audit trail of all deterministic static checks and points attribution.</p>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap no-print">
+            <button type="button" onclick="filterFindings('ALL', this)" class="finding-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-900 text-white">All</button>
+            <button type="button" onclick="filterFindings('INFO', this)" class="finding-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200">Info</button>
+            <button type="button" onclick="filterFindings('SUSPICIOUS', this)" class="finding-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200">Suspicious</button>
+            <button type="button" onclick="filterFindings('HIGH_RISK', this)" class="finding-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200">High Risk</button>
+            <button type="button" onclick="filterFindings('ERROR', this)" class="finding-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-gray-600 hover:bg-gray-200">Errors</button>
+        </div>
+    </div>
+
+    {% set findings = result.findings or [] %}
+    {% if findings %}
+    <div class="space-y-3" id="findings-container">
+        {% for f in findings %}
+        <div class="finding-card p-4 rounded-xl border {% if f.status == 'HIGH_RISK' %}bg-red-50/50 border-red-200{% elif f.status == 'SUSPICIOUS' %}bg-amber-50/50 border-amber-200{% elif f.status == 'PASS' %}bg-green-50/50 border-green-200{% elif f.status in ['ERROR', 'FAIL'] %}bg-rose-50/50 border-rose-200{% else %}bg-gray-50/70 border-gray-200{% endif %} flex flex-col md:flex-row md:items-start justify-between gap-4"
+             data-finding-status="{{ f.status }}">
+            <div class="space-y-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs uppercase font-bold px-2 py-0.5 rounded {% if f.status == 'HIGH_RISK' %}bg-red-600 text-white{% elif f.status == 'SUSPICIOUS' %}bg-amber-500 text-white{% elif f.status == 'PASS' %}bg-green-600 text-white{% elif f.status in ['ERROR', 'FAIL'] %}bg-rose-600 text-white{% else %}bg-gray-600 text-white{% endif %}">
+                        {{ f.status }}
+                    </span>
+                    <span class="text-xs text-gray-500 font-semibold">&bull; {{ f.category }} &bull; {{ f.check_name }}</span>
+                    {% if f.timestamp %}
+                    <span class="text-[10px] text-gray-400 font-mono">({{ f.timestamp[:19].replace('T', ' ') }} UTC)</span>
+                    {% endif %}
+                    {% if f.points > 0 %}
+                    <span class="text-xs font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">
+                        +{{ f.points|int }} pts
+                    </span>
+                    {% endif %}
+                </div>
+                <h4 class="text-sm font-bold text-gray-900">{{ f.title }}</h4>
+                <p class="text-xs text-gray-700 leading-relaxed">{{ f.explanation }}</p>
+                
+                {% if f.evidence %}
+                <div class="mt-2 text-[11px] font-mono text-gray-600 bg-white/80 p-2 rounded-lg border border-gray-200/60 overflow-x-auto">
+                    {{ f.evidence }}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-xs text-gray-400 py-4 text-center">No explicit findings generated.</p>
+    {% endif %}
+</div>
+
+<!-- IOC Evidence Drawer / Modal (Phase 12) -->
+<div id="iocDrawerModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-black/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-lg w-full p-6 relative">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-100 mb-4">
+            <h4 class="text-base font-bold text-gray-900 flex items-center gap-2">
+                <i data-feather="crosshair" class="w-4 h-4 text-indigo-600"></i> IOC Evidence Details
+            </h4>
+            <button type="button" onclick="closeIocDrawer()" class="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100" title="Close drawer">
+                <i data-feather="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+        <div class="space-y-3 text-xs">
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">IOC Value</span>
+                <span id="drawerIocValue" class="font-mono text-gray-900 break-all select-all font-semibold"></span>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <span class="text-gray-400 uppercase font-bold block mb-0.5">IOC Type</span>
+                    <span id="drawerIocType" class="font-bold text-indigo-700 font-mono"></span>
+                </div>
+                <div>
+                    <span class="text-gray-400 uppercase font-bold block mb-0.5">Occurrence Count</span>
+                    <span id="drawerIocOccurrences" class="font-mono text-gray-800 font-bold"></span>
+                </div>
+            </div>
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">Normalized Value</span>
+                <span id="drawerIocNormalized" class="font-mono text-gray-800 break-all select-all bg-gray-50 p-1.5 rounded block"></span>
+            </div>
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">Original Value</span>
+                <span id="drawerIocOriginal" class="font-mono text-gray-800 break-all select-all bg-gray-50 p-1.5 rounded block"></span>
+            </div>
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">Source Analyzers / Checks</span>
+                <div id="drawerIocSources" class="text-gray-700 font-medium"></div>
+            </div>
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">Location / Context</span>
+                <span id="drawerIocContext" class="font-mono text-gray-600 break-all bg-gray-50 p-2 rounded block"></span>
+            </div>
+            <div>
+                <span class="text-gray-400 uppercase font-bold block mb-0.5">Threat Intelligence Status</span>
+                <span id="drawerIocTiStatus" class="font-bold text-gray-900"></span>
+            </div>
+        </div>
+        <div class="mt-5 pt-3 border-t border-gray-100 flex justify-end">
+            <button type="button" onclick="closeIocDrawer()" class="px-4 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold">
+                Close
+            </button>
+        </div>
+    </div>
+</div>
+
+<style>
+@media print {
+    /* Print-friendly view: Hide navigation, sidebar, action buttons, filter bars */
+    nav, aside, header, footer, .sidebar, #sidebar, .breadcrumb, [data-feather="arrow-left"], 
+    button, input, select, .no-print, #ioc-search-input, #ioc-type-filter, #iocDrawerModal {
+        display: none !important;
+    }
+    body, main, .content {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: white !important;
+        color: black !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+    .shadow-sm, .shadow-md, .shadow-lg {
+        box-shadow: none !important;
+    }
+    .border {
+        border-color: #d1d5db !important;
+    }
+}
+</style>
+
+<script>
+function filterIOCs() {
+    const searchInput = document.getElementById('ioc-search-input');
+    const typeFilter = document.getElementById('ioc-type-filter');
+    const visibleCountElem = document.getElementById('ioc-visible-count');
+
+    const searchVal = (searchInput ? searchInput.value : '').toLowerCase().trim();
+    const typeVal = (typeFilter ? typeFilter.value : 'ALL').toUpperCase();
+
+    const rows = document.querySelectorAll('.ioc-table-row');
+    let visibleCount = 0;
+
+    rows.forEach(row => {
+        const rowType = (row.getAttribute('data-ioc-type') || '').toUpperCase();
+        const rowText = row.textContent.toLowerCase();
+
+        const matchesType = (typeVal === 'ALL' || rowType === typeVal);
+        const matchesSearch = (!searchVal || rowText.includes(searchVal));
+
+        if (matchesType && matchesSearch) {
+            row.style.display = '';
+            visibleCount++;
+        } else {
+            row.style.display = 'none';
+        }
+    });
+
+    if (visibleCountElem) {
+        visibleCountElem.textContent = visibleCount;
+    }
+}
+
+function inspectIocRow(row) {
+    if (!row) return;
+    document.getElementById('drawerIocValue').textContent = row.getAttribute('data-ioc-val') || '—';
+    document.getElementById('drawerIocType').textContent = row.getAttribute('data-ioc-type') || '—';
+    document.getElementById('drawerIocNormalized').textContent = row.getAttribute('data-ioc-norm') || '—';
+    document.getElementById('drawerIocOriginal').textContent = row.getAttribute('data-ioc-orig') || '—';
+    document.getElementById('drawerIocSources').textContent = row.getAttribute('data-ioc-src') || '—';
+    document.getElementById('drawerIocOccurrences').textContent = row.getAttribute('data-ioc-hits') || '1';
+    document.getElementById('drawerIocContext').textContent = row.getAttribute('data-ioc-context') || 'Forensic static extraction';
+    document.getElementById('drawerIocTiStatus').textContent = row.getAttribute('data-ioc-ti') || 'NOT_CONFIGURED';
+
+    document.getElementById('iocDrawerModal').classList.remove('hidden');
+    if (window.feather) { feather.replace(); }
+}
+
+function closeIocDrawer() {
+    document.getElementById('iocDrawerModal').classList.add('hidden');
+}
+
+function filterFindings(status, btn) {
+    const cards = document.querySelectorAll('.finding-card');
+    cards.forEach(card => {
+        const cardStatus = (card.getAttribute('data-finding-status') || '').toUpperCase();
+        if (status === 'ALL') {
+            card.style.display = '';
+        } else if (status === 'INFO') {
+            card.style.display = (cardStatus === 'INFO' || cardStatus === 'PASS') ? '' : 'none';
+        } else if (status === 'SUSPICIOUS') {
+            card.style.display = (cardStatus === 'SUSPICIOUS') ? '' : 'none';
+        } else if (status === 'HIGH_RISK') {
+            card.style.display = (cardStatus === 'HIGH_RISK' || cardStatus === 'CRITICAL') ? '' : 'none';
+        } else if (status === 'ERROR') {
+            card.style.display = (cardStatus === 'ERROR' || cardStatus === 'FAIL') ? '' : 'none';
+        }
+    });
+
+    if (btn) {
+        document.querySelectorAll('.finding-filter-btn').forEach(b => {
+            b.classList.remove('bg-gray-900', 'text-white');
+            b.classList.add('bg-gray-100', 'text-gray-600');
+        });
+        btn.classList.remove('bg-gray-100', 'text-gray-600');
+        btn.classList.add('bg-gray-900', 'text-white');
+    }
+}
+
+function copyToClipboard(text, btn) {
+    if (!text) return;
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(() => {
+            const original = btn.innerHTML;
+            btn.innerHTML = '<span class="text-green-600 font-bold text-[10px]">Copied!</span>';
+            setTimeout(() => { btn.innerHTML = original; }, 1500);
+        }).catch(() => {
+            fallbackCopy(text, btn);
+        });
+    } else {
+        fallbackCopy(text, btn);
+    }
+}
+
+function fallbackCopy(text, btn) {
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    textArea.style.position = "fixed";
+    textArea.style.left = "-999999px";
+    textArea.style.top = "-999999px";
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+        document.execCommand('copy');
+        const original = btn.innerHTML;
+        btn.innerHTML = '<span class="text-green-600 font-bold text-[10px]">Copied!</span>';
+        setTimeout(() => { btn.innerHTML = original; }, 1500);
+    } catch (err) {
+        alert("Copied: " + text);
+    }
+    document.body.removeChild(textArea);
+}
+</script>
+{% endblock %}
+

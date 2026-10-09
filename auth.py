@@ -68,7 +68,7 @@ def login():
             
         ip_addr = request.remote_addr
         
-        if user_row and check_password_hash(user_row['password_hash'], password):
+        if user_row and user_row.get('password_hash') and not str(user_row['password_hash']).startswith('oauth_') and check_password_hash(user_row['password_hash'], password):
             database.log_login_attempt(user_row['email'], True, 'password', ip_addr)
             user_obj = User.from_row(user_row)
             login_user(user_obj, remember=remember)
@@ -77,7 +77,7 @@ def login():
             resp = redirect(url_for('dashboard'))
             if trust_device:
                 token = secrets.token_hex(32)
-                expires = datetime.datetime.utcnow() + datetime.timedelta(days=30)
+                expires = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(days=30)
                 database.add_trusted_device(user_row['id'], token, expires.strftime("%Y-%m-%d %H:%M:%S"))
                 resp.set_cookie('trusted_device_token', token, max_age=30*24*60*60, httponly=True)
             return resp
@@ -176,7 +176,7 @@ def forgot_password():
         user_row = database.get_user_by_email(email)
         if user_row:
             otp = "".join([str(secrets.randbelow(10)) for _ in range(6)])
-            expires = datetime.datetime.utcnow() + datetime.timedelta(minutes=10)
+            expires = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(minutes=10)
             database.save_otp(email, otp, expires.strftime("%Y-%m-%d %H:%M:%S"))
             
             # Send Email
@@ -200,7 +200,7 @@ def verify_otp():
         return redirect(url_for('auth.forgot_password'))
         
     if request.method == 'POST':
-        code = request.form.get('otp_code')
+        code = (request.form.get('otp_code') or '').strip()
         otp_record = database.get_valid_otp(email)
         
         if not otp_record:
@@ -212,7 +212,7 @@ def verify_otp():
             database.mark_otp_used(otp_record['id'])
             return redirect(url_for('auth.forgot_password'))
             
-        if otp_record['otp_code'] == code:
+        if secrets.compare_digest(str(otp_record['otp_code']), str(code)):
             database.mark_otp_used(otp_record['id'])
             session['otp_verified'] = True
             return redirect(url_for('auth.reset_password'))
@@ -237,6 +237,11 @@ def reset_password():
         pwd_hash = generate_password_hash(password)
         database.update_user_password(email, pwd_hash)
         
+        # Security hardening: revoke all active trusted devices upon password reset
+        user_row = database.get_user_by_email(email)
+        if user_row:
+            database.remove_all_trusted_devices(user_row['id'])
+        
         session.pop('reset_email', None)
         session.pop('otp_verified', None)
         flash("Password reset successfully. Please login.", "success")
@@ -248,8 +253,14 @@ def reset_password():
 @login_required
 def activity_log():
     page = request.args.get('page', 1, type=int)
-    search = request.args.get('search', '')
+    search = request.args.get('search', '').strip()
+    
+    # Access control: standard users can only view their own login activity
+    is_admin = (current_user.username == 'admin' or current_user.email == 'admin@example.com')
+    if not is_admin:
+        search = current_user.email
+        
     records, total = database.get_paginated_activity_log(page=page, per_page=25, search_email=search)
     
     total_pages = (total + 24) // 25
-    return render_template('auth/activity_log.html', records=records, page=page, total_pages=total_pages, search=search)
+    return render_template('auth/activity_log.html', records=records, page=page, total_pages=total_pages, search=search, is_admin=is_admin)

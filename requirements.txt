@@ -16,6 +16,13 @@ checkdmarc>=5.17.0
 dnspython>=2.6.0
 tldextract>=5.0.0
 rapidfuzz>=3.0.0
-
-
+opencv-python-headless>=4.8.0
+puremagic>=2.2.0
+pefile>=2024.8.26
+PyMuPDF>=1.28.2
+oletools>=0.60.2
+python-docx>=1.2.0
+openpyxl>=3.1.5
+python-pptx>=1.0.2
+plyara>=2.2.8
 

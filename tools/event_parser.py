@@ -1,6 +1,6 @@
 import os
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import time
 import re
@@ -33,12 +33,16 @@ def parse_usb_events(evtx_path, upload_id=None):
     def update_progress(msg):
         logger.info(msg)
         if upload_id:
-            prog_file = os.path.join('temp_samples', f'{upload_id}_progress.json')
-            try:
-                with open(prog_file, 'w') as f:
-                    json.dump({'status': msg}, f)
-            except Exception as e:
-                pass
+            safe_id = re.sub(r'[^a-zA-Z0-9_-]', '', str(upload_id))
+            if safe_id:
+                upload_dir = os.environ.get('UPLOAD_FOLDER', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'uploads', 'tmp'))
+                os.makedirs(upload_dir, exist_ok=True)
+                prog_file = os.path.join(upload_dir, f'{safe_id}_progress.json')
+                try:
+                    with open(prog_file, 'w') as f:
+                        json.dump({'status': msg}, f)
+                except Exception:
+                    pass
 
     try:
         parser = PyEvtxParser(evtx_path)
@@ -272,7 +276,7 @@ def analyze_risk(devices, events=None):
     for times in device_times.values():
         all_timestamps.extend(times)
         
-    hive_capture_time = max(all_timestamps) if all_timestamps else datetime.utcnow() + timedelta(hours=5, minutes=30)
+    hive_capture_time = max(all_timestamps) if all_timestamps else datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=5, minutes=30)
     
     for dev in devices:
         sn = dev.serial_number

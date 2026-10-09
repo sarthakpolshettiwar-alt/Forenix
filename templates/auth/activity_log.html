@@ -13,7 +13,8 @@
         <a href="{{ url_for('dashboard') }}" class="text-brand hover:text-brand-hover text-sm font-medium">Back to Dashboard</a>
     </div>
 
-    <!-- Search Form -->
+    <!-- Search Form (Admin Only) -->
+    {% if is_admin %}
     <form method="GET" action="{{ url_for('auth.activity_log') }}" class="mb-6 flex gap-2">
         <input type="text" name="search" value="{{ search }}" placeholder="Filter by email..." 
                class="flex-grow px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand focus:border-brand outline-none text-sm">
@@ -26,6 +27,12 @@
         </a>
         {% endif %}
     </form>
+    {% else %}
+    <div class="mb-6 flex items-center justify-between bg-gray-50 px-4 py-3 rounded-lg border border-gray-200 text-xs text-gray-600">
+        <span>Displaying your account login history for: <strong>{{ current_user.email }}</strong></span>
+        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800">Scoped to Your Account</span>
+    </div>
+    {% endif %}
 
     <div class="overflow-x-auto rounded-lg border border-gray-200">
         <table class="min-w-full divide-y divide-gray-200">

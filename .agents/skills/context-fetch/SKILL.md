@@ -20,8 +20,8 @@ Activate this skill **before**:
 - Beginning a refactor
 - Investigating a bug
 - Understanding unfamiliar code
-
 ---
+
 
 ## Process
 
