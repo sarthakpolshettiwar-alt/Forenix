@@ -6,7 +6,7 @@ Performs SPF (via pyspf), DKIM (via dkimpy), and DMARC (via checkdmarc / dnspyth
 """
 
 from dataclasses import dataclass, asdict
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Dict, Any, Union, Tuple
 from pathlib import Path
 import re
 import logging
