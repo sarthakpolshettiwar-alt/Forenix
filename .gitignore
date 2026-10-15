@@ -13,4 +13,9 @@ uploads/
 temp_samples/
 *.pdf
 scratch/
+data/
+*.npy
+*.pt
+*.safetensors
+kagglehub*
 
