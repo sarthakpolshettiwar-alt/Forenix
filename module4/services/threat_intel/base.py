@@ -10,7 +10,7 @@ CRITICAL SAFETY & PRIVACY:
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Set, Optional
+from typing import Dict, Any, Set, Optional, Tuple
 from datetime import datetime, timezone
 import logging
 import requests

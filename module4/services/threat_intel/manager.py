@@ -9,7 +9,7 @@ CRITICAL SAFETY & PRIVACY:
 """
 
 import time
-from typing import Dict, Any, List, Optional, Set
+from typing import Dict, Any, List, Optional, Set, Tuple
 import logging
 
 from .base import BaseTIProvider
