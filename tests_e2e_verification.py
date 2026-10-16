@@ -5,7 +5,6 @@ Validates:
 2.  Dashboard loads
 3.  Module 1 (USB Forensics) loads
 4.  Module 2 (Email Forensics) loads
-5.  Module 3 (Deepfake Detection) loads
 6.  Module 4 navigation link appears in sidebar
 7.  Module 4 upload page loads cleanly
 8.  Valid safe text file upload succeeds
@@ -78,13 +77,6 @@ def run_e2e_verification():
     assert m2_resp.status_code == 200
     assert b"Email Forensic" in m2_resp.data
     print("  -> PASS: Module 2 loaded cleanly.")
-
-    # 5. Module 3: Deepfake Detection
-    print("\n[Check 5/16] Testing Module 3 (Deepfake & Synthetic Media)...")
-    m3_resp = client.get('/deepfake/', follow_redirects=True)
-    assert m3_resp.status_code == 200
-    assert b"Deepfake" in m3_resp.data
-    print("  -> PASS: Module 3 loaded cleanly.")
 
     # 6. Module 4 Navigation
     print("\n[Check 6/16] Verifying Module 4 Navigation link in layout...")

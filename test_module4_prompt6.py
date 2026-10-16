@@ -876,12 +876,6 @@ def test_49_module2_email_forensics_functional(auth_client):
     assert resp.status_code in [200, 302]
 
 
-def test_50_module3_deepfake_detection_functional(auth_client):
-    """Test 50: Module 3 route remains fully functional and untouched."""
-    resp = auth_client.get('/deepfake/')
-    assert resp.status_code in [200, 302]
-
-
 def test_51_auth_routes_functional(anon_client):
     """Test 51: Core authentication routes remain fully functional."""
     resp = anon_client.get('/login')

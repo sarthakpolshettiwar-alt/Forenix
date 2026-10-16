@@ -94,8 +94,6 @@ def ratelimit_handler(e):
     flash("You've reached the upload limit. Please try again later.", "error")
     if request.path.startswith('/module2') or request.path.startswith('/email-forensic'):
         return redirect(url_for('email_forensics.upload'))
-    elif request.path.startswith('/deepfake'):
-        return redirect(url_for('deepfake_detection.index'))
     elif request.path.startswith('/malware-analysis'):
         return redirect(url_for('module4.upload'))
     elif request.path.startswith('/login') or request.path.startswith('/signup'):
@@ -108,8 +106,6 @@ def request_entity_too_large(e):
     flash("File size exceeds maximum limit of 100MB.", "error")
     if request.path.startswith('/module2') or request.path.startswith('/email-forensic'):
         return redirect(url_for('email_forensics.upload'))
-    elif request.path.startswith('/deepfake'):
-        return redirect(url_for('deepfake_detection.index'))
     elif request.path.startswith('/malware-analysis'):
         return redirect(url_for('module4.upload'))
     return redirect(url_for('usb_forensic'))
@@ -179,19 +175,16 @@ oauth.register(
 app.oauth = oauth
 
 from email_forensics import email_bp
-from deepfake_detection import deepfake_bp
 from module4 import module4_bp, init_malware_db
 
 # Register Blueprints
 app.register_blueprint(auth_bp)
 app.register_blueprint(settings_bp)
 app.register_blueprint(email_bp)
-app.register_blueprint(deepfake_bp)
 app.register_blueprint(module4_bp)
 
 # Apply Rate Limiter to upload endpoints
 limiter.limit("10 per hour", methods=['POST'])(app.view_functions['email_forensics.analyze'])
-limiter.limit("20 per hour", methods=['POST'])(app.view_functions['deepfake_detection.analyze'])
 limiter.limit("20 per hour", methods=['POST'])(app.view_functions['module4.analyze'])
 
 # Setup Database
@@ -211,11 +204,6 @@ def dashboard():
 @login_required
 def email_forensic():
     return redirect(url_for('email_forensics.upload'))
-
-@app.route('/deepfake')
-@login_required
-def deepfake():
-    return redirect(url_for('deepfake_detection.index'))
 
 def validate_file_signature(file_storage, expected_signature):
     file_storage.seek(0)

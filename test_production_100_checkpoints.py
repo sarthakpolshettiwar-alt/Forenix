@@ -11,7 +11,7 @@ Verification test suite covering production hardening checkpoints:
 7. Subprocess timeout enforcement in RegRipper runner
 8. Security headers (CSP, X-Frame-Options, X-Content-Type-Options, X-XSS-Protection, Permissions-Policy)
 9. Error handlers (403, 404, 500, 413, 429)
-10. Complete cascade deletion on account deletion (including deepfake_analyses)
+10. Complete cascade deletion on account deletion
 """
 
 import unittest
@@ -204,26 +204,11 @@ class TestProduction100Checkpoints(unittest.TestCase):
         self.assertIn("default-src 'self'", resp.headers.get('Content-Security-Policy', ''))
 
     def test_checkpoint_06_account_deletion_deletes_all_records(self):
-        """Checkpoint: Account deletion cascades to all user data including deepfake analyses."""
-        # Insert deepfake analysis for Alice
-        df_id = database.insert_deepfake_analysis(
-            user_id=self.user_a_id,
-            filename="face.jpg",
-            verdict="Likely Authentic",
-            fake_probability=0.12,
-            face_count=1,
-            full_result_json="{}",
-            db_path=TEST_DB
-        )
-
+        """Checkpoint: Account deletion cascades to all user data."""
         database.delete_user_account(self.user_a_id, "alice@example.com")
 
         # Verify user is deleted
         self.assertIsNone(database.get_user_by_id(self.user_a_id))
-
-        # Verify deepfake analyses are also deleted
-        df_records = database.get_deepfake_analyses_by_user(self.user_a_id)
-        self.assertEqual(len(df_records), 0)
 
     def test_checkpoint_07_error_handlers(self):
         """Checkpoint: Custom 404 and 403 error handlers redirect gracefully without exposing internal traces."""

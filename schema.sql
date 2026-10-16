@@ -63,20 +63,7 @@ CREATE TABLE IF NOT EXISTS email_analyses (
     FOREIGN KEY(user_id) REFERENCES User(id)
 );
 
-CREATE TABLE IF NOT EXISTS deepfake_analyses (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    filename TEXT NOT NULL,
-    upload_timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-    verdict TEXT NOT NULL,
-    fake_probability REAL NOT NULL,
-    face_count INTEGER NOT NULL,
-    full_result_json TEXT NOT NULL,
-    FOREIGN KEY(user_id) REFERENCES User(id)
-);
-
 CREATE INDEX IF NOT EXISTS idx_login_attempts_email_ts ON Login_Attempts(email, timestamp);
 CREATE INDEX IF NOT EXISTS idx_password_reset_email ON PasswordReset(email, used, expires_at);
 CREATE INDEX IF NOT EXISTS idx_trusted_devices_user ON TrustedDevices(user_id);
 CREATE INDEX IF NOT EXISTS idx_email_analyses_user ON email_analyses(user_id);
-CREATE INDEX IF NOT EXISTS idx_deepfake_analyses_user ON deepfake_analyses(user_id);

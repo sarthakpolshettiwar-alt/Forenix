@@ -995,7 +995,3 @@ def test_regression_modules_1_2_3_invariants():
             # Module 2 route check
             resp_m2 = client.get("/email-forensic")
             assert resp_m2.status_code in (200, 302, 308)
-
-            # Module 3 route check
-            resp_m3 = client.get("/deepfake")
-            assert resp_m3.status_code in (200, 302, 308)

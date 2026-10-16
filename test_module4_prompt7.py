@@ -1040,8 +1040,3 @@ def test_51_module2_email_forensics_intact(auth_client):
     resp = auth_client.get("/email-forensics")
     assert resp.status_code in (200, 302)
 
-
-def test_52_module3_deepfake_detection_intact(auth_client):
-    """Verifies that Module 3 (Deepfake Detection) routes remain functional."""
-    resp = auth_client.get("/deepfake-detection/")
-    assert resp.status_code in (200, 302, 308)
