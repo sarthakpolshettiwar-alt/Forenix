@@ -17,5 +17,6 @@ data/
 *.npy
 *.pt
 *.safetensors
+*.joblib
 kagglehub*
 
