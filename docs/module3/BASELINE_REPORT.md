@@ -249,7 +249,7 @@ In accordance with strict reproducibility and transparency standards, the follow
 4. **Unexplained Residual Embeddings:** 
    - A residual source classification accuracy of **72.42%** remains even on `harm128` (vs 33.33% chance), indicating that CLIP features retain subtle spectral traces of real camera pipelines.
    - When the `harm128` model is evaluated on un-harmonized `raw` embeddings, it yields an AUC of **0.9911**, indicating strong cross-compatibility but reflecting shared representation geometry.
-5. **Preprocessing Parity in Upload Pipeline:** The inference pipeline in Step 9 must invoke the exact `harm128` preprocessing function (bilinear resize to 128x128, uniform JPEG quality 75, 4:2:0 subsampling, CLIP ViT-B/16 normalization) without drift.
+5. **Preprocessing Parity in Upload Pipeline:** The inference pipeline in Step 9 must invoke the exact `harm128` preprocessing function (square crop from the original -> resize to 128x128 (BICUBIC) -> JPEG q90 4:2:0 in memory -> decode -> resize to 224 (BICUBIC), copied from `module3/face_extraction.py` docstring, then CLIP ViT-B/16 normalization) without drift.
 
 ---
 
