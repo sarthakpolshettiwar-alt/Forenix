@@ -106,7 +106,17 @@
                         <i data-feather="slash" class="w-6 h-6 text-gray-600"></i>
                         <div>
                             <div class="text-lg font-extrabold uppercase tracking-wide leading-tight">REJECTED</div>
-                            <div class="text-xs text-gray-600">Input rejected: {{ record.reject_reason or 'No valid face detected' }}.</div>
+                            <div class="text-xs text-gray-600">
+                                {% if record.reject_reason == 'NO_FACE' or record.reject_reason == 'no_face' %}
+                                    Input rejected: No face detected. BlazeFace detector found zero faces meeting confidence threshold.
+                                {% elif record.reject_reason == 'FACE_TOO_SMALL' or record.reject_reason == 'face_too_small' %}
+                                    Input rejected: Face too small. Detected face bounding box is below the 40px minimum resolution.
+                                {% elif record.reject_reason == 'INVALID' or record.reject_reason == 'invalid' %}
+                                    Input rejected: Invalid payload. Image structure or dimensions do not meet ingestion requirements.
+                                {% else %}
+                                    Input rejected: {{ record.reject_reason or 'No valid face detected' }}.
+                                {% endif %}
+                            </div>
                         </div>
                     </div>
                 {% else %}

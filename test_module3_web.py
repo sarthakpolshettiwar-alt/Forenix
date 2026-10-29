@@ -27,7 +27,7 @@ from werkzeug.security import generate_password_hash
 TEST_DB = "test_module3_web.db"
 
 import database
-from app import app
+from app import app, limiter
 from database import (
     setup_database,
     create_user,
@@ -95,6 +95,16 @@ class TestModule3WebIntegration(unittest.TestCase):
         self.user_alpha = dict(conn.execute("SELECT id, username, email FROM User WHERE username = 'investigator_alpha'").fetchone())
         self.user_beta = dict(conn.execute("SELECT id, username, email FROM User WHERE username = 'investigator_beta'").fetchone())
         conn.close()
+        try:
+            limiter.reset()
+        except Exception:
+            pass
+
+    def tearDown(self):
+        try:
+            limiter.reset()
+        except Exception:
+            pass
 
     def _login_as(self, user_id: int):
         with self.client.session_transaction() as sess:
@@ -153,8 +163,8 @@ class TestModule3WebIntegration(unittest.TestCase):
             reject_reason=None,
             per_face_json='[]',
             quality_json='{}',
-            thumbnail_png=b'\x89PNG\r\n\x1a\nfake_thumb',
-            heatmap_png=b'\x89PNG\r\n\x1a\nfake_heatmap',
+            thumbnail_png=b"fake_thumb",
+            heatmap_png=b"fake_heatmap",
             model_version="Step 5 aug model",
             protocol_hash="861e9e73" * 8,
             scope_text=MANDATORY_SCOPE_TEXT,
@@ -251,6 +261,16 @@ class TestModule3WebIntegration(unittest.TestCase):
         conn = get_test_db_connection()
         row = conn.execute("SELECT * FROM deepfake_analyses WHERE user_id = ? ORDER BY id DESC LIMIT 1", (self.user_alpha['id'],)).fetchone()
         conn.close()
+        try:
+            limiter.reset()
+        except Exception:
+            pass
+
+    def tearDown(self):
+        try:
+            limiter.reset()
+        except Exception:
+            pass
 
         self.assertIsNotNone(row)
         self.assertEqual(row['verdict'], VERDICT_REJECTED)
@@ -321,6 +341,16 @@ class TestModule3WebIntegration(unittest.TestCase):
 
         row = dict(conn.execute("SELECT * FROM deepfake_analyses WHERE id = ?", (analysis_id,)).fetchone())
         conn.close()
+        try:
+            limiter.reset()
+        except Exception:
+            pass
+
+    def tearDown(self):
+        try:
+            limiter.reset()
+        except Exception:
+            pass
 
         # Confirm thumbnail is 256px compressed PNG, not original full size
         self.assertNotEqual(len(row['thumbnail_png']), len(raw_data))
@@ -469,6 +499,133 @@ class TestModule3WebIntegration(unittest.TestCase):
         self.assertIsNotNone(get_deepfake_analysis_by_id(second_id, db_path=TEST_DB))
         delete_user_account(self.user_alpha['id'], self.user_alpha['email'])
         self.assertIsNone(get_deepfake_analysis_by_id(second_id, db_path=TEST_DB))
+
+    # --- 10. Step 10 Hardening Tests ---
+
+    def test_rate_limit_enforced_after_20_requests(self):
+        """Analyze endpoint enforces 20 analyses per hour rate limit."""
+        pw_hash = generate_password_hash("password123")
+        create_user("investigator_rate", "rate@forenix.org", pw_hash, is_verified=True)
+        conn = get_test_db_connection()
+        user_rate = dict(conn.execute("SELECT id FROM User WHERE username = 'investigator_rate'").fetchone())
+        conn.close()
+
+        self._login_as(user_rate['id'])
+        orig_testing = app.config.get('TESTING', False)
+        orig_ratelimit = app.config.get('RATELIMIT_ENABLED', True)
+        orig_csrf = app.config.get('WTF_CSRF_ENABLED', False)
+        try:
+            app.config['TESTING'] = False
+            app.config['RATELIMIT_ENABLED'] = True
+            app.config['WTF_CSRF_ENABLED'] = False
+
+            limit_triggered = False
+            for i in range(25):
+                resp = self.client.post('/deepfake-detection/analyze', data={}, follow_redirects=True)
+                body = resp.get_data(as_text=True)
+                if "reached the upload limit" in body or resp.status_code == 429:
+                    limit_triggered = True
+                    break
+
+            self.assertTrue(limit_triggered, "Rate limit must trigger after exceeding 20 analyses per hour")
+        finally:
+            try:
+                limiter.reset()
+            except Exception:
+                pass
+            app.config['TESTING'] = orig_testing
+            app.config['RATELIMIT_ENABLED'] = orig_ratelimit
+            app.config['WTF_CSRF_ENABLED'] = orig_csrf
+
+    def test_each_reject_reason_renders_distinct_explanation(self):
+        """NO_FACE, FACE_TOO_SMALL, and INVALID each render their specific explanatory text."""
+        self._login_as(self.user_alpha['id'])
+        reasons_and_texts = [
+            ("NO_FACE", "No face detected"),
+            ("FACE_TOO_SMALL", "Face too small"),
+            ("INVALID", "Invalid payload"),
+        ]
+
+        for reason, expected_text in reasons_and_texts:
+            analysis_id = create_deepfake_analysis(
+                user_id=self.user_alpha['id'],
+                filename=f"reject_{reason.lower()}.jpg",
+                sha256=hashlib.sha256(reason.encode('utf-8')).hexdigest(),
+                verdict=VERDICT_REJECTED,
+                calibrated_probability=None,
+                raw_score=None,
+                thresholds_json='{"mode": "standard"}',
+                reject_reason=reason,
+                per_face_json='[]',
+                quality_json='{}',
+                thumbnail_png=None,
+                heatmap_png=None,
+                model_version="Step 5 aug model",
+                protocol_hash="861e9e73" * 8,
+                scope_text=MANDATORY_SCOPE_TEXT,
+                db_path=TEST_DB,
+            )
+
+            res = self.client.get(f'/deepfake-detection/results/{analysis_id}')
+            self.assertEqual(res.status_code, 200)
+            page_text = res.get_data(as_text=True)
+            self.assertIn("REJECTED", page_text)
+            self.assertIn(expected_text, page_text, f"Expected '{expected_text}' for reject reason {reason}")
+
+    def test_upload_page_displays_privacy_line_and_scope_banner(self):
+        """Upload page presents both the mandatory scope warning and the zero raw byte retention contract."""
+        self._login_as(self.user_alpha['id'])
+        res = self.client.get('/deepfake-detection/')
+        self.assertEqual(res.status_code, 200)
+        html_text = res.get_data(as_text=True)
+
+        # Mandatory scope notice
+        self.assertIn("Mandatory Forensic Scope &amp; Boundary Notice", html_text)
+        self.assertIn("validated solely on StyleGAN-family synthetic faces", html_text)
+        self.assertIn("NOT proof of authenticity or human origin", html_text)
+
+        # Zero retention privacy guarantee
+        self.assertIn("Zero Raw Retention Contract", html_text)
+        self.assertIn("never saved to disk or database", html_text)
+        self.assertIn("retains only the forensic metrics", html_text)
+
+    def test_results_page_multi_face_breakdown(self):
+        """Results page renders granular breakdown table when multiple faces are detected."""
+        self._login_as(self.user_alpha['id'])
+        two_faces = [
+            {"face_index": 0, "box": [10, 15, 80, 85], "detection_score": 0.985, "calibrated_probability": 0.9520, "verdict": str(VERDICT_LIKELY_SYNTHETIC)},
+            {"face_index": 1, "box": [110, 20, 85, 90], "detection_score": 0.942, "calibrated_probability": 0.1250, "verdict": str(VERDICT_NOT_FLAGGED)},
+        ]
+
+        analysis_id = create_deepfake_analysis(
+            user_id=self.user_alpha['id'],
+            filename="two_faces.jpg",
+            sha256="f" * 64,
+            verdict=VERDICT_LIKELY_SYNTHETIC,
+            calibrated_probability=0.9520,
+            raw_score=2.5,
+            thresholds_json='{"t_low": 0.8682, "t_high": 0.9156, "mode": "standard"}',
+            reject_reason=None,
+            per_face_json=json.dumps(two_faces),
+            quality_json='{}',
+            thumbnail_png=b"fake_thumb",
+            heatmap_png=b"fake_heatmap",
+            model_version="Step 5 aug model",
+            protocol_hash="861e9e73" * 8,
+            scope_text=MANDATORY_SCOPE_TEXT,
+            db_path=TEST_DB,
+        )
+
+        res = self.client.get(f'/deepfake-detection/results/{analysis_id}')
+        self.assertEqual(res.status_code, 200)
+        page_text = res.get_data(as_text=True)
+
+        self.assertIn("Multi-Face Granular Breakdown", page_text)
+        self.assertIn("2 Faces Detected", page_text)
+        self.assertIn("#1", page_text)
+        self.assertIn("#2", page_text)
+        self.assertIn("0.9520", page_text)
+        self.assertIn("0.1250", page_text)
 
 
 if __name__ == '__main__':

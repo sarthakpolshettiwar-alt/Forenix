@@ -192,7 +192,7 @@ app.register_blueprint(deepfake_bp)
 # Apply Rate Limiter to upload endpoints
 limiter.limit("10 per hour", methods=['POST'])(app.view_functions['email_forensics.analyze'])
 limiter.limit("20 per hour", methods=['POST'])(app.view_functions['module4.analyze'])
-limiter.limit("20 per hour", methods=['POST'])(app.view_functions['deepfake_detection.analyze'])
+app.view_functions['deepfake_detection.analyze'] = limiter.limit("20 per hour", methods=['POST'])(app.view_functions['deepfake_detection.analyze'])
 
 # Setup Database
 with app.app_context():

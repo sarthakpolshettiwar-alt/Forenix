@@ -2,7 +2,7 @@
 module3/web/pdf_report.py
 
 Forensic PDF Dossier Generator for Module 3 (Deepfake & Synthetic Media Detection).
-Produces court-admissible, auditor-friendly forensic reports using ReportLab.
+Produces structured, auditor-friendly forensic reports using ReportLab.
 Adheres strictly to the Forenix visual language and negative result declarations.
 """
 
@@ -309,7 +309,7 @@ def generate_deepfake_pdf_report(
     # 7. Forensic Interpretation Guidelines & Methodology
     elements.append(Paragraph("5. Forensic Reading Rules &amp; Operational Limitations", h1_style))
     notes_html = """
-    <b>Interpretation Standards (ISO/IEC 27037 &amp; Forenix Protocol):</b><br/>
+    <b>Forensic Interpretation Guidelines &amp; Scope Limits:</b><br/>
     &bull; <b>NOT FLAGGED:</b> Calibrated probability falls below t_low. Indicates the face does not exhibit characteristic StyleGAN-family forensic artifacts. <b>This does NOT confirm authenticity or human origin.</b><br/>
     &bull; <b>LIKELY SYNTHETIC (StyleGAN-family):</b> Calibrated probability meets or exceeds t_high. Indicates high-confidence presence of StyleGAN-specific latent space architectural artifacts.<br/>
     &bull; <b>UNCERTAIN:</b> Score falls within the adaptive decision margin [t_low, t_high]. Neither synthetic attribution nor clearance is statistically supported.<br/>

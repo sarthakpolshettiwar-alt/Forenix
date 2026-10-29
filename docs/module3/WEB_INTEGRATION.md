@@ -12,7 +12,7 @@
 
 ## 1. Executive Summary
 
-Step 9 integrates Module 3 into the Forenix forensic analysis platform. The integration delivers a scope-first web interface, secure in-memory ingestion, calibrated probability scoring, visual sensitivity heatmaps, and formal court-admissible PDF dossier export.
+Step 9 integrates Module 3 into the Forenix forensic analysis platform. The integration delivers a scope-first web interface, secure in-memory ingestion, calibrated probability scoring, visual sensitivity heatmaps, and formal forensic PDF dossier export.
 
 All aspects of the implementation strictly comply with Forenix's negative result policy, zero raw byte retention contract, and IDOR enumeration defenses.
 

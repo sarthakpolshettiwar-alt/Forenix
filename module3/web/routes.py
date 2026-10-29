@@ -135,7 +135,7 @@ def analyze():
 
     # Magic byte verification
     if not validate_image_magic_bytes(raw_bytes):
-        flash("Invalid image file signature. File header does not match genuine JPEG, PNG, or WEBP.", "error")
+        flash("Invalid image file signature. File header does not match valid JPEG, PNG, or WEBP.", "error")
         return redirect(url_for('deepfake_detection.upload'))
 
     # Decompression bomb and corrupt image defense
@@ -150,7 +150,8 @@ def analyze():
         flash("Upload rejected: image dimensions exceed decompression safety limits.", "error")
         return redirect(url_for('deepfake_detection.upload'))
     except Exception as e:
-        flash(f"Image decode failed: {str(e)}", "error")
+        logger.warning(f"Image decode failed: {e}")
+        flash("Image decoding failed. Please upload a valid image file.", "error")
         return redirect(url_for('deepfake_detection.upload'))
 
     # Compute SHA-256
@@ -166,7 +167,7 @@ def analyze():
             )
     except Exception as e:
         logger.error(f"Inference error on deepfake detection: {e}", exc_info=True)
-        flash(f"An unexpected error occurred during neural inference: {str(e)}", "error")
+        flash("An unexpected error occurred during neural inference. Please try again.", "error")
         return redirect(url_for('deepfake_detection.upload'))
 
     # Extract 256px face thumbnail if face is present
@@ -215,7 +216,7 @@ def analyze():
         )
     except Exception as e:
         logger.error(f"Failed to persist deepfake analysis record: {e}", exc_info=True)
-        flash(f"Failed to save forensic record: {str(e)}", "error")
+        flash("Failed to persist forensic record. Please try again.", "error")
         return redirect(url_for('deepfake_detection.upload'))
 
     flash("Deepfake forensic analysis completed successfully.", "success")
@@ -346,7 +347,7 @@ def export_pdf(analysis_id: int):
         )
     except Exception as e:
         logger.error(f"PDF generation failed: {e}", exc_info=True)
-        flash(f"Failed to generate forensic PDF: {str(e)}", "error")
+        flash("Failed to generate forensic PDF report. Please try again.", "error")
         return redirect(url_for('deepfake_detection.results', analysis_id=analysis_id))
 
 
