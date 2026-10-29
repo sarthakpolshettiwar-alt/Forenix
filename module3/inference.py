@@ -70,7 +70,7 @@ from module3.heatmap import generate_sensitivity_heatmap
 FROZEN_MODEL_PATH = r"C:\Dataset\trained\harm128_aug_model.joblib"
 CALIBRATOR_PATH = r"C:\Dataset\trained\step8_calibrator.joblib"
 PROVISIONAL_THRESHOLD = 0.5097246766090393  # Legacy Step 5 threshold
-THRESHOLD_LABEL = "Step 8 calibrated (t_low=0.8682, t_high=0.9156)"
+THRESHOLD_LABEL = "provisional until Step 8 (Step 8 calibrated: t_low=0.8682, t_high=0.9156)"
 
 # Global lazy singletons for batch efficiency
 _GLOBAL_DETECTOR = None

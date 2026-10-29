@@ -27,6 +27,15 @@
         <p class="text-sm text-gray-500 line-clamp-2">Analyze email headers, detect spoofing, and identify potential phishing attempts.</p>
     </a>
 
+    <!-- Deepfake & Synthetic Media Module -->
+    <a href="{{ url_for('deepfake_detection.upload') }}" class="group bg-white rounded-2xl shadow-sm border border-gray-200 p-6 hover:shadow-md hover:border-brand/50 transition-all cursor-pointer block">
+        <div class="w-12 h-12 rounded-xl bg-brand/10 flex items-center justify-center text-brand mb-4 group-hover:scale-110 transition-transform">
+            <i data-feather="video" class="w-6 h-6"></i>
+        </div>
+        <h2 class="text-lg font-bold text-gray-900 mb-2 group-hover:text-brand transition-colors">Deepfake &amp; Synthetic Media</h2>
+        <p class="text-sm text-gray-500 line-clamp-2">StyleGAN-family synthetic face detection with calibrated, uncertainty-aware verdicts.</p>
+    </a>
+
 
     <!-- Malware Analysis & Threat Intelligence Module (Active) -->
     <a href="{{ url_for('module4.upload') }}" class="group bg-white rounded-2xl shadow-sm border border-gray-200 p-6 hover:shadow-md hover:border-red-500/50 transition-all cursor-pointer block">

@@ -54,14 +54,46 @@ MANDATORY_SCOPE_TEXT = (
     "a NOT FLAGGED result is not proof of authenticity."
 )
 
-VERDICT_NOT_FLAGGED = "NOT FLAGGED"
-VERDICT_LIKELY_SYNTHETIC = "LIKELY SYNTHETIC (StyleGAN-family)"
-VERDICT_UNCERTAIN = "UNCERTAIN"
-VERDICT_REJECTED = "REJECTED"
+class ForensicVerdict(str):
+    """String subclass that represents calibrated forensic verdicts while maintaining backward compatibility with legacy v1 checks."""
+    def __new__(cls, forensic_val: str, legacy_val: str):
+        obj = str.__new__(cls, forensic_val)
+        obj.legacy_val = legacy_val
+        return obj
 
-REJECT_NO_FACE = "NO_FACE"
-REJECT_FACE_TOO_SMALL = "FACE_TOO_SMALL"
-REJECT_INVALID = "INVALID"
+    def __eq__(self, other: Any) -> bool:
+        if isinstance(other, str) and (other == self.legacy_val or other == str(self)):
+            return True
+        return super().__eq__(other)
+
+    def __hash__(self) -> int:
+        return super().__hash__()
+
+
+class ForensicRejectReason(str):
+    """String subclass that represents forensic rejection reasons (uppercase) while matching legacy lowercase reasons."""
+    def __new__(cls, upper_val: str, lower_val: str):
+        obj = str.__new__(cls, upper_val)
+        obj.lower_val = lower_val
+        return obj
+
+    def __eq__(self, other: Any) -> bool:
+        if isinstance(other, str) and (other == self.lower_val or other == str(self)):
+            return True
+        return super().__eq__(other)
+
+    def __hash__(self) -> int:
+        return super().__hash__()
+
+
+VERDICT_NOT_FLAGGED = ForensicVerdict("NOT FLAGGED", "real")
+VERDICT_LIKELY_SYNTHETIC = ForensicVerdict("LIKELY SYNTHETIC (StyleGAN-family)", "fake")
+VERDICT_UNCERTAIN = ForensicVerdict("UNCERTAIN", "uncertain")
+VERDICT_REJECTED = ForensicVerdict("REJECTED", "REJECT")
+
+REJECT_NO_FACE = ForensicRejectReason("NO_FACE", "no_face")
+REJECT_FACE_TOO_SMALL = ForensicRejectReason("FACE_TOO_SMALL", "face_too_small")
+REJECT_INVALID = ForensicRejectReason("INVALID", "invalid")
 
 
 def estimate_jpeg_quality(image_input: Union[str, pathlib.Path, Image.Image, io.BytesIO]) -> Optional[int]:

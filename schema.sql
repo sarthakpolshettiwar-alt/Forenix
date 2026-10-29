@@ -67,3 +67,26 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_email_ts ON Login_Attempts(email, 
 CREATE INDEX IF NOT EXISTS idx_password_reset_email ON PasswordReset(email, used, expires_at);
 CREATE INDEX IF NOT EXISTS idx_trusted_devices_user ON TrustedDevices(user_id);
 CREATE INDEX IF NOT EXISTS idx_email_analyses_user ON email_analyses(user_id);
+
+CREATE TABLE IF NOT EXISTS deepfake_analyses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    filename TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    verdict TEXT NOT NULL,
+    calibrated_probability REAL,
+    raw_score REAL,
+    thresholds_json TEXT NOT NULL,
+    reject_reason TEXT,
+    per_face_json TEXT,
+    quality_json TEXT,
+    thumbnail_png BLOB,
+    heatmap_png BLOB,
+    model_version TEXT NOT NULL,
+    protocol_hash TEXT NOT NULL,
+    scope_text TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES User(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_deepfake_analyses_user ON deepfake_analyses(user_id);

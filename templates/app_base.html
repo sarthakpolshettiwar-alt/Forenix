@@ -40,6 +40,9 @@
             <a href="{{ url_for('dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if request.endpoint == 'dashboard' %}bg-brand/10 text-brand{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
                 <i data-feather="grid" class="w-5 h-5"></i> Dashboard
             </a>
+            <a href="{{ url_for('deepfake_detection.upload') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if request.endpoint and 'deepfake' in request.endpoint %}bg-brand/10 text-brand{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
+                <i data-feather="video" class="w-5 h-5"></i> Deepfake &amp; Synthetic Media
+            </a>
             <a href="{{ url_for('module4.upload') }}" class="flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors {% if request.endpoint and ('module4' in request.endpoint or 'malware' in request.endpoint) %}bg-red-50 text-red-700{% else %}text-gray-600 hover:bg-gray-50 hover:text-gray-900{% endif %}">
                 <i data-feather="shield" class="w-5 h-5"></i> Malware Analysis
             </a>

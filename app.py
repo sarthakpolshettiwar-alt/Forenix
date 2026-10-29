@@ -96,6 +96,8 @@ def ratelimit_handler(e):
         return redirect(url_for('email_forensics.upload'))
     elif request.path.startswith('/malware-analysis'):
         return redirect(url_for('module4.upload'))
+    elif request.path.startswith('/deepfake-detection'):
+        return redirect(url_for('deepfake_detection.upload'))
     elif request.path.startswith('/login') or request.path.startswith('/signup'):
         return redirect(request.path)
     return redirect(url_for('usb_forensic'))
@@ -108,6 +110,8 @@ def request_entity_too_large(e):
         return redirect(url_for('email_forensics.upload'))
     elif request.path.startswith('/malware-analysis'):
         return redirect(url_for('module4.upload'))
+    elif request.path.startswith('/deepfake-detection'):
+        return redirect(url_for('deepfake_detection.upload'))
     return redirect(url_for('usb_forensic'))
 
 @app.errorhandler(403)
@@ -176,16 +180,19 @@ app.oauth = oauth
 
 from email_forensics import email_bp
 from module4 import module4_bp, init_malware_db
+from module3.web import deepfake_bp
 
 # Register Blueprints
 app.register_blueprint(auth_bp)
 app.register_blueprint(settings_bp)
 app.register_blueprint(email_bp)
 app.register_blueprint(module4_bp)
+app.register_blueprint(deepfake_bp)
 
 # Apply Rate Limiter to upload endpoints
 limiter.limit("10 per hour", methods=['POST'])(app.view_functions['email_forensics.analyze'])
 limiter.limit("20 per hour", methods=['POST'])(app.view_functions['module4.analyze'])
+limiter.limit("20 per hour", methods=['POST'])(app.view_functions['deepfake_detection.analyze'])
 
 # Setup Database
 with app.app_context():
