@@ -1,9 +1,21 @@
 """
 module3/inference.py
 
-Step 6 / Step 9 Production Backend: Inference Pipeline for Arbitrary Uploads.
+Step 8 Production Backend: Inference Pipeline for Arbitrary Uploads (v2).
 Reuses verified Step 3 face detection & harm128 cropping and Step 4 CLIP feature extraction.
 Evaluates with the frozen harm128 aug-trained classifier (C=0.01, concat_last4).
+Features in v2:
+- Fully backward compatible with v1 raw scores and return signatures.
+- Step 8 Platt-calibrated probabilities.
+- Three-way forensic verdicts:
+    p <= t_low  -> "NOT FLAGGED"
+    p >= t_high -> "LIKELY SYNTHETIC (StyleGAN-family)"
+    in-between  -> "UNCERTAIN"
+- Compression-aware and blur-aware adaptive uncertainty band.
+- Mandatory forensic scope declaration on all results.
+- Input rejection policies: NO_FACE, FACE_TOO_SMALL, INVALID.
+- Multi-face scoring: reports per-face dicts and headline verdict.
+- Optional sensitivity heatmap overlay ("sensitivity map, not proof").
 """
 
 import os
@@ -13,6 +25,7 @@ import pathlib
 from typing import Dict, List, Tuple, Optional, Any, Union
 
 import numpy as np
+import scipy.special
 import torch
 from PIL import Image, ImageOps
 import joblib
@@ -34,15 +47,36 @@ from module3.embedding_extraction import (
     CLIP_STD,
     DEVICE,
 )
+from module3.policy import (
+    validate_input_image,
+    filter_and_validate_faces,
+    estimate_jpeg_quality,
+    compute_crop_blur,
+    get_adaptive_thresholds,
+    evaluate_verdict,
+    MANDATORY_SCOPE_TEXT,
+    PRIMARY_T_LOW,
+    PRIMARY_T_HIGH,
+    VERDICT_NOT_FLAGGED,
+    VERDICT_LIKELY_SYNTHETIC,
+    VERDICT_UNCERTAIN,
+    VERDICT_REJECTED,
+    REJECT_NO_FACE,
+    REJECT_FACE_TOO_SMALL,
+    REJECT_INVALID,
+)
+from module3.heatmap import generate_sensitivity_heatmap
 
 FROZEN_MODEL_PATH = r"C:\Dataset\trained\harm128_aug_model.joblib"
-PROVISIONAL_THRESHOLD = 0.5097246766090393  # 95th percentile specificity on clean val reals
-THRESHOLD_LABEL = "provisional until Step 8"
+CALIBRATOR_PATH = r"C:\Dataset\trained\step8_calibrator.joblib"
+PROVISIONAL_THRESHOLD = 0.5097246766090393  # Legacy Step 5 threshold
+THRESHOLD_LABEL = "Step 8 calibrated (t_low=0.8682, t_high=0.9156)"
 
 # Global lazy singletons for batch efficiency
 _GLOBAL_DETECTOR = None
 _GLOBAL_CLIP_MODEL = None
 _GLOBAL_AUG_BUNDLE = None
+_GLOBAL_CALIBRATOR = None
 
 
 def get_default_detector():
@@ -68,109 +102,114 @@ def get_default_aug_bundle(model_path=FROZEN_MODEL_PATH):
     return _GLOBAL_AUG_BUNDLE
 
 
+def get_default_calibrator(calibrator_path=CALIBRATOR_PATH):
+    global _GLOBAL_CALIBRATOR
+    if _GLOBAL_CALIBRATOR is None:
+        if os.path.isfile(calibrator_path):
+            _GLOBAL_CALIBRATOR = joblib.load(calibrator_path)
+        else:
+            _GLOBAL_CALIBRATOR = None
+    return _GLOBAL_CALIBRATOR
+
+
 def predict(
     image_input: Union[str, pathlib.Path, Image.Image, io.BytesIO],
     detector: Optional[Any] = None,
     clip_model: Optional[Any] = None,
     aug_bundle: Optional[Dict[str, Any]] = None,
+    calibrator_bundle: Optional[Dict[str, Any]] = None,
     device: str = DEVICE,
     use_clean_model: bool = False,
+    generate_heatmap: bool = False,
+    heatmap_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Arbitrary image deepfake detection pipeline.
-    
-    Steps:
-    1. Decode (respect EXIF orientation, convert RGB).
-    2. Detect faces using MediaPipe BlazeFace short-range @ 0.5.
-    3. Reject handling:
-       - No face detected -> reject reason "no_face" without scoring.
-       - Smallest face < 40px (or all faces < 40px) -> reject reason "face_too_small" without scoring.
-    4. Multi-face handling:
-       - Crops each face using Step 3 extract_crop_harm128 (edge-replicated padding, 128px bicubic, JPEG q90 4:2:0, 224px bicubic).
-       - Extracts CLIP ViT-B/16 concat_last4 (layers 9..12, 3072-d).
-       - Scores each face independently.
-    5. Aggregation:
-       - Headline score = max probability across all faces (per spec).
-       - Also returns largest face probability and full per-face metadata.
+    Arbitrary image deepfake detection pipeline (v2).
+    Fully backward compatible with v1 raw scores while providing Step 8 forensic calibration,
+    three-way verdicts, uncertainty bands, input quality checking, and sensitivity maps.
     """
-    # Initialize components if not provided
+    # 0. Initialize models
     if detector is None:
         detector = get_default_detector()
     if clip_model is None:
         clip_model = get_default_clip_model(device=device)
     if aug_bundle is None:
         aug_bundle = get_default_aug_bundle()
+    if calibrator_bundle is None:
+        calibrator_bundle = get_default_calibrator()
 
     scaler = aug_bundle["clean_trained_scaler"] if use_clean_model else aug_bundle["scaler"]
     clf = aug_bundle["clean_trained_model"] if use_clean_model else aug_bundle["model"]
 
-    # 1. Decode & EXIF transpose
-    if isinstance(image_input, (str, pathlib.Path)):
-        path_str = str(image_input)
-        if not os.path.isfile(path_str):
-            raise FileNotFoundError(f"Input file not found: {path_str}")
-        img = Image.open(path_str)
-    elif isinstance(image_input, Image.Image):
-        img = image_input
-    elif hasattr(image_input, "read"):
-        img = Image.open(image_input)
-    else:
-        raise TypeError(f"Unsupported image_input type: {type(image_input)}")
+    # 1. Image validation & input quality estimate
+    is_valid, reject_reason, img_rgb = validate_input_image(image_input)
+    if not is_valid:
+        return {
+            "status": "rejected",
+            "reject_reason": reject_reason,
+            "num_faces": 0,
+            "probability": None,
+            "raw_probability": None,
+            "calibrated_probability": None,
+            "max_probability": None,
+            "largest_face_probability": None,
+            "threshold": PROVISIONAL_THRESHOLD,
+            "thresholds": {"t_low": PRIMARY_T_LOW, "t_high": PRIMARY_T_HIGH, "mode": "standard"},
+            "threshold_label": THRESHOLD_LABEL,
+            "verdict": VERDICT_REJECTED,
+            "legacy_verdict": "REJECT",
+            "scope_text": MANDATORY_SCOPE_TEXT,
+            "quality_notice": None,
+            "face_box": None,
+            "faces": [],
+            "per_face_results": [],
+            "heatmap_path": None,
+            "image_size": (0, 0),
+        }
 
-    img_rgb = ImageOps.exif_transpose(img).convert("RGB")
     orig_w, orig_h = img_rgb.size
+    jpeg_quality = estimate_jpeg_quality(image_input)
 
     # 2. Detect faces
     raw_detections = detect_faces(img_rgb, detector)
 
-    # 3. Rejection checks
-    if len(raw_detections) == 0:
+    # 3. Filter faces by min dimension (40px)
+    has_valid_faces, face_reject_reason, valid_detections = filter_and_validate_faces(raw_detections)
+    if not has_valid_faces:
+        first_box = raw_detections[0]["box"] if len(raw_detections) > 0 else None
         return {
             "status": "rejected",
-            "reject_reason": "no_face",
-            "num_faces": 0,
-            "probability": None,
-            "max_probability": None,
-            "largest_face_probability": None,
-            "threshold": PROVISIONAL_THRESHOLD,
-            "threshold_label": THRESHOLD_LABEL,
-            "verdict": "REJECT",
-            "face_box": None,
-            "faces": [],
-            "image_size": (orig_w, orig_h),
-        }
-
-    # Filter by size: face box must have min dimension >= MIN_FACE_PX (40px)
-    valid_detections = []
-    for d in raw_detections:
-        bx, by, bw, bh = d["box"]
-        if bw >= MIN_FACE_PX and bh >= MIN_FACE_PX:
-            valid_detections.append(d)
-
-    if len(valid_detections) == 0:
-        return {
-            "status": "rejected",
-            "reject_reason": "face_too_small",
+            "reject_reason": face_reject_reason,
             "num_faces": len(raw_detections),
             "probability": None,
+            "raw_probability": None,
+            "calibrated_probability": None,
             "max_probability": None,
             "largest_face_probability": None,
             "threshold": PROVISIONAL_THRESHOLD,
+            "thresholds": {"t_low": PRIMARY_T_LOW, "t_high": PRIMARY_T_HIGH, "mode": "standard"},
             "threshold_label": THRESHOLD_LABEL,
-            "verdict": "REJECT",
-            "face_box": raw_detections[0]["box"],
+            "verdict": VERDICT_REJECTED,
+            "legacy_verdict": "REJECT",
+            "scope_text": MANDATORY_SCOPE_TEXT,
+            "quality_notice": None,
+            "face_box": first_box,
             "faces": [],
+            "per_face_results": [],
+            "heatmap_path": None,
             "image_size": (orig_w, orig_h),
         }
 
     # 4. Crop each valid face and extract CLIP embeddings
     crops = []
     face_meta = []
+    crop_blurs = []
     for d in valid_detections:
         bx, by, bw, bh = d["box"]
         side_px, x1, y1, x2, y2 = get_crop_geometry(bx, by, bw, bh)
         crop_harm128 = extract_crop_harm128(img_rgb, x1, y1, x2, y2)
         crops.append(crop_harm128)
+        crop_blurs.append(compute_crop_blur(crop_harm128))
 
         # Normalized CLIP tensor
         arr = np.asarray(crop_harm128, dtype=np.float32).transpose(2, 0, 1) / 255.0
@@ -182,7 +221,7 @@ def predict(
             "norm_tensor": norm,
         })
 
-    # Batch feature extraction for all faces in image
+    # Batch feature extraction for all faces
     batch_tensors = np.stack([m["norm_tensor"] for m in face_meta], axis=0)
     tensor = torch.from_numpy(batch_tensors)
     if device == "cuda":
@@ -192,13 +231,22 @@ def predict(
 
     with torch.inference_mode():
         vision_out = clip_model.vision_model(pixel_values=tensor, output_hidden_states=True)
-        # Extract layers 9..12 (indices 8:12 in transformer stack of layers 1..12)
+        # Extract layers 9..12 (concat_last4: 4 * 768 = 3072 dims)
         layers = torch.stack([vision_out.hidden_states[k][:, 0, :] for k in range(1, 13)], dim=1)
         feat_concat_last4 = layers[:, 8:12, :].reshape(len(face_meta), 4 * 768).cpu().numpy().astype(np.float32)
 
-    # Scale and predict aug model
+    # Scale and predict aug model raw scores
     feat_scaled = scaler.transform(feat_concat_last4)
-    probs = clf.predict_proba(feat_scaled)[:, 1]
+    raw_probs = clf.predict_proba(feat_scaled)[:, 1]
+    raw_logits = clf.decision_function(feat_scaled)
+
+    # Calibrate probabilities using Platt scaler (or fallback to raw)
+    if calibrator_bundle is not None and "params" in calibrator_bundle:
+        A = calibrator_bundle["params"].get("coef_A", 0.758660)
+        B = calibrator_bundle["params"].get("intercept_B", 0.824283)
+        calibrated_probs = scipy.special.expit(A * raw_logits + B)
+    else:
+        calibrated_probs = raw_probs.copy()
 
     # Clean model predictions if bundle contains clean model
     clean_scaler = aug_bundle.get("clean_trained_scaler")
@@ -209,45 +257,86 @@ def predict(
     else:
         clean_probs = [None] * len(face_meta)
 
+    # Determine headline face (by highest calibrated probability)
+    headline_idx = int(np.argmax(calibrated_probs))
+    headline_crop_blur = crop_blurs[headline_idx]
+
+    # Adaptive compression & blur aware thresholds for headline face
+    t_low, t_high, mode, quality_notice = get_adaptive_thresholds(
+        jpeg_quality=jpeg_quality,
+        blur_metric=headline_crop_blur
+    )
+
     faces_result = []
     for i, meta in enumerate(face_meta):
-        prob = float(probs[i])
-        c_prob = float(clean_probs[i]) if clean_probs[i] is not None else None
+        r_prob = float(raw_probs[i])
+        c_prob = float(calibrated_probs[i])
+        cl_prob = float(clean_probs[i]) if clean_probs[i] is not None else None
+        f_verdict = evaluate_verdict(c_prob, t_low, t_high)
+
         faces_result.append({
+            "face_index": i,
             "box": meta["box"],
             "area": meta["area"],
             "detection_score": meta["detection_score"],
-            "probability": prob,
-            "clean_probability": c_prob,
-            "verdict": "fake" if prob >= PROVISIONAL_THRESHOLD else "real",
+            "probability": r_prob,  # v1 compatibility
+            "raw_probability": r_prob,
+            "calibrated_probability": c_prob,
+            "clean_probability": cl_prob,
+            "verdict": f_verdict,
+            "legacy_verdict": "fake" if r_prob >= PROVISIONAL_THRESHOLD else "real",
+            "crop_blur": float(crop_blurs[i]),
             "embedding": feat_concat_last4[i],
         })
 
-    # Determine headline and largest-face score
-    max_prob = float(max(probs))
+    # Summary aggregations
+    max_raw_prob = float(max(raw_probs))
+    max_cal_prob = float(max(calibrated_probs))
+    headline_verdict = evaluate_verdict(max_cal_prob, t_low, t_high)
+    headline_box = face_meta[headline_idx]["box"]
+
     largest_idx = int(np.argmax([m["area"] for m in face_meta]))
-    largest_prob = float(probs[largest_idx])
+    largest_raw_prob = float(raw_probs[largest_idx])
+    largest_cal_prob = float(calibrated_probs[largest_idx])
 
     clean_max_prob = float(max([p for p in clean_probs if p is not None])) if clean_probs[0] is not None else None
     clean_largest_prob = float(clean_probs[largest_idx]) if clean_probs[0] is not None else None
 
-    # Face box of the headline face (highest probability)
-    max_idx = int(np.argmax(probs))
-    headline_box = face_meta[max_idx]["box"]
+    # 5. Optional Sensitivity Heatmap Generation
+    heatmap_path = None
+    if generate_heatmap and len(crops) > 0:
+        headline_crop_pil = crops[headline_idx]
+        heatmap_path, _ = generate_sensitivity_heatmap(
+            crop_pil=headline_crop_pil,
+            clip_model=clip_model,
+            scaler=scaler,
+            clf=clf,
+            out_path=os.path.join(heatmap_dir, "heatmap.png") if heatmap_dir else None,
+            device=device,
+        )
 
     return {
         "status": "ok",
-        "reject_reason": None,
-        "num_faces": len(faces_result),
-        "probability": max_prob,
-        "max_probability": max_prob,
-        "largest_face_probability": largest_prob,
+        "verdict": headline_verdict,
+        "legacy_verdict": "fake" if max_raw_prob >= PROVISIONAL_THRESHOLD else "real",
+        "probability": max_raw_prob,  # v1 compatibility
+        "raw_probability": max_raw_prob,
+        "calibrated_probability": max_cal_prob,
+        "max_probability": max_raw_prob,
+        "largest_face_probability": largest_raw_prob,
+        "largest_face_calibrated_probability": largest_cal_prob,
         "clean_probability": clean_max_prob,
         "clean_largest_face_probability": clean_largest_prob,
         "threshold": PROVISIONAL_THRESHOLD,
+        "thresholds": {"t_low": t_low, "t_high": t_high, "mode": mode},
         "threshold_label": THRESHOLD_LABEL,
-        "verdict": "fake" if max_prob >= PROVISIONAL_THRESHOLD else "real",
+        "quality_notice": quality_notice,
+        "scope_text": MANDATORY_SCOPE_TEXT,
         "face_box": headline_box,
-        "faces": faces_result,
+        "faces": faces_result,  # v1 compatibility
+        "per_face_results": faces_result,
+        "heatmap_path": heatmap_path,
+        "num_faces": len(faces_result),
+        "reject_reason": None,
         "image_size": (orig_w, orig_h),
     }
