@@ -1,0 +1,82 @@
+{
+  "generators": [
+    {
+      "name": "Midjourney",
+      "aliases": ["midjourney", "midjourney v", "openjourney"],
+      "source_note": "Documented metadata string appearing in EXIF Software/Comment and Web metadata for Midjourney bot generations"
+    },
+    {
+      "name": "Stable Diffusion",
+      "aliases": ["stable diffusion", "stablediffusion", "sd 1.5", "sd 2.1", "sdxl", "sd-turbo", "sdxl-turbo"],
+      "source_note": "A1111 / WebUI standard parameters chunk and EXIF UserComment identifying Stability AI checkpoints"
+    },
+    {
+      "name": "ComfyUI",
+      "aliases": ["comfyui", "comfy ui"],
+      "source_note": "Node-based generative UI embedding prompt and workflow JSON structures in PNG iTXt chunks"
+    },
+    {
+      "name": "DALL-E",
+      "aliases": ["dall-e", "dalle", "dall·e", "dall-e 2", "dall-e 3", "dalle-3", "openai dalle"],
+      "source_note": "OpenAI image generation API / ChatGPT metadata signatures and historical bottom-right color bar marks"
+    },
+    {
+      "name": "Google Gemini",
+      "aliases": ["gemini", "google generative ai", "google gemini", "google deepmind"],
+      "source_note": "Google Gemini and Imagen image generation manifests in C2PA caBX JUMBF chunks and file naming conventions"
+    },
+    {
+      "name": "Google Imagen",
+      "aliases": ["imagen", "google imagen", "imagen 2", "imagen 3"],
+      "source_note": "Google Cloud Vertex AI Imagen model identifier embedded in metadata and C2PA claims"
+    },
+    {
+      "name": "Adobe Firefly",
+      "aliases": ["firefly", "adobe firefly"],
+      "source_note": "Adobe Creative Cloud generative fill / text-to-image C2PA Content Credentials and XMP DigitalSourceType tags"
+    },
+    {
+      "name": "FLUX",
+      "aliases": ["flux.1", "flux-dev", "flux-schnell", "flux.1-dev", "flux.1-schnell", "black forest labs"],
+      "source_note": "Black Forest Labs FLUX.1 model family identifier recorded in diffusion generation parameters"
+    },
+    {
+      "name": "InvokeAI",
+      "aliases": ["invokeai", "invoke ai"],
+      "source_note": "Open source generative tool storing dream / invoke generation parameters in PNG text chunks"
+    },
+    {
+      "name": "Fooocus",
+      "aliases": ["fooocus"],
+      "source_note": "Gradio-based SDXL generator embedding prompt and negative prompt dictionaries into EXIF comments"
+    },
+    {
+      "name": "NovelAI",
+      "aliases": ["novelai", "novel ai"],
+      "source_note": "Anime diffusion service embedding Generation data and Software: NovelAI in PNG text chunks"
+    },
+    {
+      "name": "Bing Image Creator",
+      "aliases": ["bing image creator", "microsoft designer", "image creator from designer"],
+      "source_note": "Microsoft Designer / Bing DALL-E 3 C2PA manifests and EXIF Software signatures"
+    }
+  ],
+  "iptc_digital_source_types": [
+    {
+      "uri": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+      "short": "trainedAlgorithmicMedia",
+      "source_note": "Official IPTC NewsCodes identifier for media created purely by algorithmic generative AI models"
+    },
+    {
+      "uri": "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
+      "short": "compositeWithTrainedAlgorithmicMedia",
+      "source_note": "Official IPTC NewsCodes identifier for media created by compositing trained algorithmic elements into real assets"
+    },
+    {
+      "uri": "http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicMedia",
+      "short": "algorithmicMedia",
+      "source_note": "IPTC identifier for non-AI computer generated graphics, fractals, or procedural renderings"
+    }
+  ]
+}
+
