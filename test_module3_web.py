@@ -261,16 +261,6 @@ class TestModule3WebIntegration(unittest.TestCase):
         conn = get_test_db_connection()
         row = conn.execute("SELECT * FROM deepfake_analyses WHERE user_id = ? ORDER BY id DESC LIMIT 1", (self.user_alpha['id'],)).fetchone()
         conn.close()
-        try:
-            limiter.reset()
-        except Exception:
-            pass
-
-    def tearDown(self):
-        try:
-            limiter.reset()
-        except Exception:
-            pass
 
         self.assertIsNotNone(row)
         self.assertEqual(row['verdict'], VERDICT_REJECTED)
@@ -341,16 +331,6 @@ class TestModule3WebIntegration(unittest.TestCase):
 
         row = dict(conn.execute("SELECT * FROM deepfake_analyses WHERE id = ?", (analysis_id,)).fetchone())
         conn.close()
-        try:
-            limiter.reset()
-        except Exception:
-            pass
-
-    def tearDown(self):
-        try:
-            limiter.reset()
-        except Exception:
-            pass
 
         # Confirm thumbnail is 256px compressed PNG, not original full size
         self.assertNotEqual(len(row['thumbnail_png']), len(raw_data))
