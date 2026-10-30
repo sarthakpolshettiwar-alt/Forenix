@@ -42,6 +42,18 @@ def setup_database(db_path: str = DB_NAME):
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_email_analyses_user ON email_analyses(user_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_deepfake_analyses_user ON deepfake_analyses(user_id)")
 
+    # Check for missing columns in deepfake_analyses for existing DBs
+    cursor.execute("PRAGMA table_info(deepfake_analyses)")
+    df_cols = [col[1] for col in cursor.fetchall()]
+    if df_cols:
+        if "channel_results_json" not in df_cols:
+            cursor.execute("ALTER TABLE deepfake_analyses ADD COLUMN channel_results_json TEXT")
+        if "provenance_json" not in df_cols:
+            cursor.execute("ALTER TABLE deepfake_analyses ADD COLUMN provenance_json TEXT")
+        if "overall_verdict" not in df_cols:
+            cursor.execute("ALTER TABLE deepfake_analyses ADD COLUMN overall_verdict TEXT")
+
+
     conn.commit()
     conn.close()
 
@@ -392,6 +404,9 @@ def create_deepfake_analysis(
     model_version: str,
     protocol_hash: str,
     scope_text: str,
+    channel_results_json: Optional[str] = None,
+    provenance_json: Optional[str] = None,
+    overall_verdict: Optional[str] = None,
     db_path: Optional[str] = None
 ) -> int:
     """Inserts a new deepfake analysis record and returns the inserted row ID."""
@@ -418,6 +433,9 @@ def create_deepfake_analysis(
             model_version TEXT NOT NULL,
             protocol_hash TEXT NOT NULL,
             scope_text TEXT NOT NULL,
+            channel_results_json TEXT,
+            provenance_json TEXT,
+            overall_verdict TEXT,
             FOREIGN KEY(user_id) REFERENCES User(id) ON DELETE CASCADE
         )
     """)
@@ -425,12 +443,14 @@ def create_deepfake_analysis(
         INSERT INTO deepfake_analyses (
             user_id, filename, sha256, verdict, calibrated_probability, raw_score,
             thresholds_json, reject_reason, per_face_json, quality_json,
-            thumbnail_png, heatmap_png, model_version, protocol_hash, scope_text
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            thumbnail_png, heatmap_png, model_version, protocol_hash, scope_text,
+            channel_results_json, provenance_json, overall_verdict
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         user_id, filename, sha256, verdict, calibrated_probability, raw_score,
         thresholds_json, reject_reason, per_face_json, quality_json,
-        thumbnail_png, heatmap_png, model_version, protocol_hash, scope_text
+        thumbnail_png, heatmap_png, model_version, protocol_hash, scope_text,
+        channel_results_json, provenance_json, overall_verdict or verdict
     ))
     analysis_id = cursor.lastrowid
     conn.commit()
@@ -461,7 +481,7 @@ def list_deepfake_analyses_by_user(user_id: int, db_path: Optional[str] = None) 
         conn = sqlite3.connect(db_path)
         conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        'SELECT id, user_id, filename, sha256, created_at, verdict, calibrated_probability, raw_score, reject_reason, model_version FROM deepfake_analyses WHERE user_id = ? ORDER BY created_at DESC',
+        'SELECT id, user_id, filename, sha256, created_at, verdict, calibrated_probability, raw_score, reject_reason, model_version, overall_verdict FROM deepfake_analyses WHERE user_id = ? ORDER BY created_at DESC',
         (user_id,)
     ).fetchall()
     conn.close()

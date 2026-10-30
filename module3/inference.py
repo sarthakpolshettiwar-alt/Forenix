@@ -66,6 +66,15 @@ from module3.policy import (
     REJECT_INVALID,
 )
 from module3.heatmap import generate_sensitivity_heatmap
+from module3.provenance import (
+    analyze_provenance,
+    VERDICT_PROVENANCE_FOUND,
+    VERDICT_NO_PROVENANCE_FOUND,
+)
+
+OVERALL_AI_PROVENANCE_FOUND = "AI PROVENANCE FOUND"
+OVERALL_UNCERTAIN_WATERMARK = "UNCERTAIN - possible AI mark"
+
 
 FROZEN_MODEL_PATH = r"C:\Dataset\trained\harm128_aug_model.joblib"
 CALIBRATOR_PATH = r"C:\Dataset\trained\step8_calibrator.joblib"
@@ -112,6 +121,24 @@ def get_default_calibrator(calibrator_path=CALIBRATOR_PATH):
     return _GLOBAL_CALIBRATOR
 
 
+
+def _extract_raw_bytes(image_input: Union[str, pathlib.Path, Image.Image, io.BytesIO, bytes]) -> bytes:
+    """Safely extracts raw container bytes from various input types in memory without persistent disk staging."""
+    if isinstance(image_input, (str, pathlib.Path)):
+        with open(image_input, "rb") as f:
+            return f.read()
+    elif isinstance(image_input, io.BytesIO):
+        return image_input.getvalue()
+    elif isinstance(image_input, bytes):
+        return image_input
+    elif isinstance(image_input, Image.Image):
+        buf = io.BytesIO()
+        fmt = image_input.format or "PNG"
+        image_input.save(buf, format=fmt)
+        return buf.getvalue()
+    return b""
+
+
 def predict(
     image_input: Union[str, pathlib.Path, Image.Image, io.BytesIO],
     detector: Optional[Any] = None,
@@ -141,12 +168,68 @@ def predict(
     scaler = aug_bundle["clean_trained_scaler"] if use_clean_model else aug_bundle["scaler"]
     clf = aug_bundle["clean_trained_model"] if use_clean_model else aug_bundle["model"]
 
+    # Extract raw container bytes for provenance analysis (runs even if no face exists)
+    raw_file_bytes = _extract_raw_bytes(image_input)
+    prov_result = analyze_provenance(raw_file_bytes) if raw_file_bytes else {
+        "status": "absent",
+        "c2pa": {"status": "absent", "is_ai_generated": False, "issuer": None, "claim_generator": None},
+        "ai_metadata": {"detected": False, "generator_matches": [], "digital_source_type": None},
+        "watermark": {"detected": False, "match_score": 0.0, "best_corner": None},
+        "findings": ["No file bytes available for provenance extraction"],
+        "provenance_verdict": VERDICT_NO_PROVENANCE_FOUND,
+        "evidence_strings": []
+    }
+
+    prov_c2pa_ai = prov_result["c2pa"].get("is_ai_generated", False)
+    prov_meta_ai = prov_result["ai_metadata"].get("detected", False)
+    prov_wm_detected = prov_result["watermark"].get("detected", False)
+
     # 1. Image validation & input quality estimate
     is_valid, reject_reason, img_rgb = validate_input_image(image_input)
     if not is_valid:
+        if prov_c2pa_ai or prov_meta_ai:
+            overall_v = OVERALL_AI_PROVENANCE_FOUND
+        elif prov_wm_detected:
+            overall_v = OVERALL_UNCERTAIN_WATERMARK
+        else:
+            overall_v = VERDICT_REJECTED
+
+        channels = {
+            "provenance": {
+                "name": "Digital Provenance & Metadata",
+                "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NOT FLAGGED"),
+                "checked": "Cryptographic C2PA manifests, IPTC/XMP generation tags, and corner visible watermarks",
+                "result": prov_result["provenance_verdict"],
+                "details": {
+                    "c2pa": prov_result["c2pa"],
+                    "ai_metadata": prov_result["ai_metadata"],
+                    "watermark": prov_result["watermark"],
+                },
+                "findings": prov_result["findings"],
+                "blind_spot": "Stripped metadata, screenshots, compressed copies, or social media uploads remove provenance markers without altering the visual content."
+            },
+            "stylegan_detector": {
+                "name": "StyleGAN Facial Artifact Detector",
+                "status": "REJECTED",
+                "checked": "Harmonized 128px crop of detected facial region(s) (N=0) via frozen CLIP ViT-B/16 + calibrated probe",
+                "result": f"REJECTED ({reject_reason})",
+                "calibrated_probability": None,
+                "raw_probability": None,
+                "thresholds": {"t_low": PRIMARY_T_LOW, "t_high": PRIMARY_T_HIGH, "mode": "standard"},
+                "blind_spot": "Validated solely on StyleGAN-family facial artifacts; modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) are not validated and pass as NOT FLAGGED."
+            }
+        }
+        evidence = list(prov_result.get("evidence_strings", []))
+        evidence.append(f"StyleGAN Face Detector: Rejection ({reject_reason}).")
+
         return {
             "status": "rejected",
             "reject_reason": reject_reason,
+            "overall_verdict": overall_v,
+            "channels": channels,
+            "evidence": evidence,
+            "scope": MANDATORY_SCOPE_TEXT,
+            "provenance": prov_result,
             "num_faces": 0,
             "probability": None,
             "raw_probability": None,
@@ -177,9 +260,49 @@ def predict(
     has_valid_faces, face_reject_reason, valid_detections = filter_and_validate_faces(raw_detections)
     if not has_valid_faces:
         first_box = raw_detections[0]["box"] if len(raw_detections) > 0 else None
+        if prov_c2pa_ai or prov_meta_ai:
+            overall_v = OVERALL_AI_PROVENANCE_FOUND
+        elif prov_wm_detected:
+            overall_v = OVERALL_UNCERTAIN_WATERMARK
+        else:
+            overall_v = VERDICT_REJECTED
+
+        channels = {
+            "provenance": {
+                "name": "Digital Provenance & Metadata",
+                "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NOT FLAGGED"),
+                "checked": "Cryptographic C2PA manifests, IPTC/XMP generation tags, and corner visible watermarks",
+                "result": prov_result["provenance_verdict"],
+                "details": {
+                    "c2pa": prov_result["c2pa"],
+                    "ai_metadata": prov_result["ai_metadata"],
+                    "watermark": prov_result["watermark"],
+                },
+                "findings": prov_result["findings"],
+                "blind_spot": "Stripped metadata, screenshots, compressed copies, or social media uploads remove provenance markers without altering the visual content."
+            },
+            "stylegan_detector": {
+                "name": "StyleGAN Facial Artifact Detector",
+                "status": "REJECTED",
+                "checked": f"Harmonized 128px crop of detected facial region(s) (N={len(raw_detections)}) via frozen CLIP ViT-B/16 + calibrated probe",
+                "result": f"REJECTED ({face_reject_reason})",
+                "calibrated_probability": None,
+                "raw_probability": None,
+                "thresholds": {"t_low": PRIMARY_T_LOW, "t_high": PRIMARY_T_HIGH, "mode": "standard"},
+                "blind_spot": "Validated solely on StyleGAN-family facial artifacts; modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) are not validated and pass as NOT FLAGGED."
+            }
+        }
+        evidence = list(prov_result.get("evidence_strings", []))
+        evidence.append(f"StyleGAN Face Detector: Rejection ({face_reject_reason}).")
+
         return {
             "status": "rejected",
             "reject_reason": face_reject_reason,
+            "overall_verdict": overall_v,
+            "channels": channels,
+            "evidence": evidence,
+            "scope": MANDATORY_SCOPE_TEXT,
+            "provenance": prov_result,
             "num_faces": len(raw_detections),
             "probability": None,
             "raw_probability": None,
@@ -315,9 +438,53 @@ def predict(
             device=device,
         )
 
+    # Synthesize multi-channel forensic results and headline overall verdict
+    if prov_c2pa_ai or prov_meta_ai:
+        overall_v = OVERALL_AI_PROVENANCE_FOUND
+    elif prov_wm_detected:
+        overall_v = OVERALL_UNCERTAIN_WATERMARK
+    else:
+        overall_v = headline_verdict
+
+    channels = {
+        "provenance": {
+            "name": "Digital Provenance & Metadata",
+            "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NOT FLAGGED"),
+            "checked": "Cryptographic C2PA manifests, IPTC/XMP generation tags, and corner visible watermarks",
+            "result": prov_result["provenance_verdict"],
+            "details": {
+                "c2pa": prov_result["c2pa"],
+                "ai_metadata": prov_result["ai_metadata"],
+                "watermark": prov_result["watermark"],
+            },
+            "findings": prov_result["findings"],
+            "blind_spot": "Stripped metadata, screenshots, compressed copies, or social media uploads remove provenance markers without altering the visual content."
+        },
+        "stylegan_detector": {
+            "name": "StyleGAN Facial Artifact Detector",
+            "status": "FLAGGED" if headline_verdict == VERDICT_LIKELY_SYNTHETIC else ("UNCERTAIN" if headline_verdict == VERDICT_UNCERTAIN else "NOT FLAGGED"),
+            "checked": f"Harmonized 128px crop of detected facial region(s) (N={len(faces_result)}) via frozen CLIP ViT-B/16 + calibrated probe",
+            "result": headline_verdict,
+            "calibrated_probability": max_cal_prob,
+            "raw_probability": max_raw_prob,
+            "thresholds": {"t_low": t_low, "t_high": t_high, "mode": mode},
+            "blind_spot": "Validated solely on StyleGAN-family facial artifacts; modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) are not validated and pass as NOT FLAGGED."
+        }
+    }
+
+    evidence = list(prov_result.get("evidence_strings", []))
+    evidence.append(f"StyleGAN Face Detector: Headline calibrated probability is {max_cal_prob:.4f} ({headline_verdict}) across {len(faces_result)} face(s).")
+    if quality_notice:
+        evidence.append(f"Quality Assessment: {quality_notice}")
+
     return {
         "status": "ok",
         "verdict": headline_verdict,
+        "overall_verdict": overall_v,
+        "channels": channels,
+        "evidence": evidence,
+        "scope": MANDATORY_SCOPE_TEXT,
+        "provenance": prov_result,
         "legacy_verdict": "fake" if max_raw_prob >= PROVISIONAL_THRESHOLD else "real",
         "probability": max_raw_prob,  # v1 compatibility
         "raw_probability": max_raw_prob,

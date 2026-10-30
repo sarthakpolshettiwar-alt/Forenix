@@ -187,20 +187,23 @@ def generate_deepfake_pdf_report(
     # 4. Executive Forensic Verdict
     elements.append(Paragraph("2. Executive Forensic Verdict &amp; Calibration", h1_style))
 
-    verdict_raw = str(record.get('verdict', 'UNKNOWN'))
+    overall_verdict = str(record.get('overall_verdict') or record.get('verdict') or 'UNKNOWN')
     reject_reason = record.get('reject_reason')
     cal_prob = record.get('calibrated_probability')
     raw_score = record.get('raw_score')
     quality_notice = quality_info.get('quality_notice')
 
-    # Color code verdict badge
-    if "SYNTHETIC" in verdict_raw:
+    # Color code overall verdict badge
+    if "PROVENANCE" in overall_verdict:
+        verdict_color = colors.HexColor('#6b21a8')
+        verdict_bg = colors.HexColor('#f3e8ff')
+    elif "SYNTHETIC" in overall_verdict:
         verdict_color = colors.HexColor('#991b1b')
         verdict_bg = colors.HexColor('#fee2e2')
-    elif "UNCERTAIN" in verdict_raw:
+    elif "UNCERTAIN" in overall_verdict:
         verdict_color = colors.HexColor('#b45309')
         verdict_bg = colors.HexColor('#fef3c7')
-    elif "REJECT" in verdict_raw:
+    elif "REJECT" in overall_verdict:
         verdict_color = colors.HexColor('#475569')
         verdict_bg = colors.HexColor('#f1f5f9')
     else:  # NOT FLAGGED
@@ -208,7 +211,7 @@ def generate_deepfake_pdf_report(
         verdict_bg = colors.HexColor('#d1fae5')
 
     verdict_para = Paragraph(
-        f"<b>{esc(verdict_raw)}</b>",
+        f"<b>{esc(overall_verdict)}</b>",
         ParagraphStyle('VerdictStyle', parent=body_style, fontName='Helvetica-Bold', fontSize=10, leading=13, textColor=verdict_color)
     )
 
@@ -234,12 +237,72 @@ def generate_deepfake_pdf_report(
     elements.append(verdict_table)
     elements.append(Spacer(1, 0.15 * inch))
 
+    if "NOT FLAGGED" in overall_verdict:
+        nf_note = Paragraph(
+            "<font color='#047857'><b>Negative Result Notice:</b> No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors.</font>",
+            body_style
+        )
+        elements.append(nf_note)
+        elements.append(Spacer(1, 0.1 * inch))
+
+    # Parse multi-channel results
+    channels_data = {}
+    if record.get('channel_results_json'):
+        try:
+            channels_data = json.loads(record['channel_results_json'])
+        except Exception:
+            channels_data = {}
+
+    prov_info = channels_data.get('provenance', {})
+    face_info = channels_data.get('stylegan_detector', {})
+
+    elements.append(Paragraph("3. Multi-Channel Forensic Analysis Breakdown", h1_style))
+    
+    prov_findings_str = "<br/>&bull; ".join([esc(x) for x in prov_info.get('findings', [])])
+    if not prov_findings_str:
+        prov_findings_str = "No synthetic provenance indicators identified in container or metadata."
+    else:
+        prov_findings_str = "&bull; " + prov_findings_str
+
+    face_findings_str = f"Result: {esc(face_info.get('result', record.get('verdict', 'N/A')))}"
+    if cal_prob is not None:
+        face_findings_str += f"<br/>Calibrated Probability: {cal_prob:.4f} (Thresholds: t_low={t_low_val:.4f}, t_high={t_high_val:.4f})"
+    elif reject_reason:
+        face_findings_str += f"<br/>Face Processing: Rejected ({esc(reject_reason)})"
+
+    channels_table_data = [
+        [Paragraph("Forensic Channel", body_bold),
+         Paragraph("Status &amp; Findings", body_bold),
+         Paragraph("Checks Performed &amp; Blind Spot Disclosure", body_bold)],
+        [
+            Paragraph("<b>Channel 1: Provenance &amp; Metadata</b><br/><font color='#64748b' size='7'>Binary Container Analysis</font>", body_style),
+            Paragraph(f"<b>Status: {esc(prov_info.get('status', 'N/A'))}</b><br/>{prov_findings_str}", body_style),
+            Paragraph(f"<b>Checks:</b> {esc(prov_info.get('checked', 'C2PA, IPTC/XMP, PNG chunks, corner watermark'))}<br/><br/><b>Blind Spot:</b> {esc(prov_info.get('blind_spot', 'Stripped metadata, screenshots, or social media uploads remove provenance markers without altering visual content.'))}", body_style)
+        ],
+        [
+            Paragraph("<b>Channel 2: StyleGAN Facial Detector</b><br/><font color='#64748b' size='7'>Harmonized 128px Face Probe</font>", body_style),
+            Paragraph(f"<b>Status: {esc(face_info.get('status', record.get('verdict', 'N/A')))}</b><br/>{face_findings_str}", body_style),
+            Paragraph(f"<b>Checks:</b> {esc(face_info.get('checked', 'BlazeFace detection + CLIP ViT-B/16 concat_last4 + linear probe'))}<br/><br/><b>Blind Spot:</b> {esc(face_info.get('blind_spot', 'Validated solely on StyleGAN-family synthetic faces. Modern generators (diffusion/closed APIs) pass as NOT FLAGGED.'))}", body_style)
+        ]
+    ]
+
+    channels_table = Table(channels_table_data, colWidths=[2.0 * inch, 2.5 * inch, 2.7 * inch])
+    ch_style = list(base_table_style)
+    ch_style.extend([
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('BACKGROUND', (0, 1), (0, 1), colors.HexColor('#faf5ff')),
+        ('BACKGROUND', (0, 2), (0, 2), colors.HexColor('#f8fafc')),
+    ])
+    channels_table.setStyle(TableStyle(ch_style))
+    elements.append(channels_table)
+    elements.append(Spacer(1, 0.15 * inch))
+
     # 5. Visual Evidence: Face Thumbnail & Occlusion Sensitivity Map
     thumb_bytes = record.get('thumbnail_png')
     heatmap_bytes = record.get('heatmap_png')
 
     if thumb_bytes or heatmap_bytes:
-        elements.append(Paragraph("3. Visual Evidence &amp; Sensitivity Analysis", h1_style))
+        elements.append(Paragraph("4. Visual Evidence &amp; Sensitivity Analysis", h1_style))
         visual_cells = []
 
         if thumb_bytes:
@@ -279,7 +342,7 @@ def generate_deepfake_pdf_report(
 
     # 6. Per-Face Forensic Breakdown (if multiple faces)
     if len(per_face_list) > 1:
-        elements.append(Paragraph("4. Multi-Face Granular Breakdown", h1_style))
+        elements.append(Paragraph("5. Multi-Face Granular Breakdown", h1_style))
         face_table_data = [
             [Paragraph("Face #", body_bold),
              Paragraph("Bounding Box (x, y, w, h)", body_bold),
@@ -307,7 +370,7 @@ def generate_deepfake_pdf_report(
         elements.append(Spacer(1, 0.15 * inch))
 
     # 7. Forensic Interpretation Guidelines & Methodology
-    elements.append(Paragraph("5. Forensic Reading Rules &amp; Operational Limitations", h1_style))
+    elements.append(Paragraph("6. Forensic Reading Rules &amp; Operational Limitations", h1_style))
     notes_html = """
     <b>Forensic Interpretation Guidelines &amp; Scope Limits:</b><br/>
     &bull; <b>NOT FLAGGED:</b> Calibrated probability falls below t_low. Indicates the face does not exhibit characteristic StyleGAN-family forensic artifacts. <b>This does NOT confirm authenticity or human origin.</b><br/>
@@ -324,5 +387,23 @@ def generate_deepfake_pdf_report(
     ]))
     elements.append(notes_table)
 
+    # 7. What to Do Next Guidance
+    elements.append(Spacer(1, 0.1 * inch))
+    elements.append(Paragraph("7. Investigative Guidance: What to Do Next", h1_style))
+    next_steps_html = """
+    <b>Recommended Next Investigative Steps:</b><br/>
+    &bull; <b>Request the Original Source File:</b> Social media platforms and messaging apps re-encode images and strip metadata. Always request the direct uncompressed file from the capturing camera or authoring source.<br/>
+    &bull; <b>Inspect File Metadata:</b> Use ExifTool to check for private chunks, ICC profile history, creation software, and operating system timestamps.<br/>
+    &bull; <b>Conduct Reverse-Image Searching:</b> Search Google Lens, TinEye, and Yandex to locate the earliest web publication and check whether the media was cropped from a broader scene.<br/>
+    &bull; <b>Verify Chain of Custody:</b> Cross-reference file hashes with forensic acquisition logs and request signed cryptographic provenance credentials from the distributing party.
+    """
+    next_table = Table([[Paragraph(next_steps_html, body_style)]], colWidths=[7.2 * inch])
+    next_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f0fdf4')),
+        ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#86efac')),
+        ('PADDING', (0, 0), (-1, -1), 8),
+    ]))
+    elements.append(next_table)
+    elements.append(Spacer(1, 0.15 * inch))
     doc.build(elements)
 

@@ -26,40 +26,64 @@ In accordance with forensic science guidelines:
 
 ---
 
-## 2. Technical Architecture & Pipeline
+## 2. Technical Architecture & Multi-Channel Pipeline
 
-The Module 3 forensic pipeline executes in four deterministic, fully reproducible stages:
+Module 3 integrates a dual-channel forensic architecture that operates across both binary container provenance and high-resolution facial artifact analysis:
 
 ```
-[ Uploaded Image (In-Memory Only) ]
-                |
-                v
-    [ 1. Ingestion & Pre-Screening ]
-       - File format & magic byte validation (JPEG, PNG, WebP)
-       - PIL DecompressionBombError defense (< 89M pixels)
-       - Exif orientation normalization
-                |
-                v
-    [ 2. Face Localization & Alignment ]
-       - MediaPipe FaceMesh / Face Detection
-       - 1.3x bounding box expansion with boundary clamping
-       - Rejection if no face detected or crop < 64x64 px
-                |
-                v
-    [ 3. Deep Feature Extraction & Inference ]
-       - Standardized 224x224 bicubic crop
-       - OpenAI CLIP ViT-B/16 vision tower
-       - Concat last 4 transformer hidden layers (3,072 dimensions)
-       - Harm128 PCA projection (128 dimensions)
-       - Frozen Logistic Regression classification (C=0.01)
-                |
-                v
-    [ 4. Calibration & Adaptive Decision Policy ]
-       - Platt sigmoid probability calibration: ECE < 0.006
-       - Input quality estimation (JPEG quantization tables & Laplacian blur variance)
-       - Adaptive uncertainty band widening under heavy compression / blur
-       - 16x16 sliding window occlusion sensitivity heatmap generation
+[ Uploaded Image (In-Memory Only, Zero Raw Bytes Stored) ]
+                       |
+        +--------------+--------------+
+        |                             |
+        v                             v
+[ Channel 1: Provenance & Metadata ]  [ Channel 2: StyleGAN Facial Detector ]
+ - Cryptographic C2PA manifests        - MediaPipe BlazeFace detection
+ - IPTC/XMP generation tags            - 128px harmonized facial alignment
+ - PNG chunk analysis (caBX)           - CLIP ViT-B/16 concat_last4
+ - Corner visible watermark matching   - Calibrated logistic regression probe
+        |                             |
+        +--------------+--------------+
+                       |
+                       v
+     [ Forensic Verdict Aggregation Engine ]
+      - If C2PA/AI Metadata: "AI PROVENANCE FOUND"
+      - Elif Watermark Alone: "UNCERTAIN - possible AI mark"
+      - Else: Face Detector Verdict (LIKELY SYNTHETIC / UNCERTAIN / NOT FLAGGED / REJECTED)
 ```
+
+### Channel Interpretation Rules
+1. **Channel 1 (Provenance & Metadata)**:
+   - Positive finding (`FLAGGED`): Validates presence of C2PA Content Credentials or standardized IPTC/XMP AI tags. C2PA validity is reported as `"present, signature NOT verified"`.
+   - Watermark detected (`UNCERTAIN`): Visible watermark identified; because marks are easily cropped or compressed, watermark alone is corroborating only and yields `"UNCERTAIN - possible AI mark"`.
+   - Blind spot: Stripping metadata, screenshots, or social media uploads removes all provenance traces.
+2. **Channel 2 (StyleGAN Facial Artifact Detector)**:
+   - Validated exclusively on StyleGAN architectures (~77% recall on `test_indist` at ~1.2% real FPR).
+   - Modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E 3) are **out of scope** and pass as `NOT FLAGGED`.
+3. **NOT FLAGGED Mandatory Disclaimer**:
+   - Every `NOT FLAGGED` report displays:
+     *"No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors."*
+
+### Fix 3 Empirical Case Studies (18 Evaluated Artifacts)
+| Sample Name | Format / Condition | Overall Verdict | Channel 1 (Provenance) | Channel 2 (StyleGAN Detector) | Calibrated Prob |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| `fake.png` | PNG (Gemini original) | **AI PROVENANCE FOUND** | FLAGGED (C2PA/caBX) | NOT FLAGGED | 0.6519 |
+| `Gemini_1jpu9g.png` | PNG (Gemini original) | **AI PROVENANCE FOUND** | FLAGGED (C2PA/caBX) | NOT FLAGGED | 0.5686 |
+| `Gemini_dafikuda.png` | PNG (Gemini original) | **AI PROVENANCE FOUND** | FLAGGED (C2PA/caBX) | NOT FLAGGED | 0.4876 |
+| `Gemini_z3ik8q.png` | PNG (Gemini original) | **AI PROVENANCE FOUND** | FLAGGED (C2PA/caBX) | NOT FLAGGED | 0.0070 |
+| `fake_stripped.png` | PNG (caBX stripped) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.6519 |
+| `Gemini_1jpu9g_stripped.png` | PNG (caBX stripped) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.5686 |
+| `Gemini_dafikuda_stripped.png`| PNG (caBX stripped) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.4876 |
+| `Gemini_z3ik8q_stripped.png`| PNG (caBX stripped) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.0070 |
+| `fake_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | UNCERTAIN | 0.9144 |
+| `Gemini_1jpu9g_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.4837 |
+| `Gemini_dafikuda_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.3363 |
+| `Gemini_z3ik8q_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.0040 |
+| `outside_fake_sebastian` | WEBP (Outside modern fake) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.7208 |
+| `outside_fake_antonio` | WEBP (Outside modern fake) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0612 |
+| `outside_fake_after1` | WEBP (Outside modern fake) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0130 |
+| `outside_real_145013` | PNG (Outside real capture) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.2642 |
+| `outside_real_145021` | PNG (Outside real capture) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0594 |
+| `outside_real_145030` | PNG (Outside real capture) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0059 |
 
 ---
 

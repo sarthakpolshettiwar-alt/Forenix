@@ -107,7 +107,11 @@ def estimate_jpeg_quality(image_input: Union[str, pathlib.Path, Image.Image, io.
             im = Image.open(str(image_input))
         elif isinstance(image_input, Image.Image):
             im = image_input
+        elif isinstance(image_input, bytes):
+            im = Image.open(io.BytesIO(image_input))
         elif hasattr(image_input, "read"):
+            if hasattr(image_input, "seek"):
+                image_input.seek(0)
             im = Image.open(image_input)
 
         if im is None or not hasattr(im, "quantization") or not im.quantization:
@@ -230,7 +234,11 @@ def validate_input_image(
             img = Image.open(path_str)
         elif isinstance(image_input, Image.Image):
             img = image_input
+        elif isinstance(image_input, bytes):
+            img = Image.open(io.BytesIO(image_input))
         elif hasattr(image_input, "read"):
+            if hasattr(image_input, "seek"):
+                image_input.seek(0)
             img = Image.open(image_input)
         else:
             return False, REJECT_INVALID, None

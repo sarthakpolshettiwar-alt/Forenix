@@ -16,7 +16,7 @@
             <span class="text-gray-900 font-medium">Investigation #{{ record.id }}</span>
         </div>
         <h1 class="text-3xl font-bold text-gray-900 mb-1 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-brand/10 flex items-center justify-center text-brand">
+            <div class="w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center text-purple-700">
                 <i data-feather="file-text" class="w-5 h-5"></i>
             </div>
             Synthetic Media Forensic Dossier
@@ -41,7 +41,7 @@
     </div>
 </div>
 
-<!-- Mandatory Forensic Scope Notice -->
+<!-- Mandatory Forensic Scope Box (Measured Coverage Only) -->
 <div class="mb-6 bg-amber-50 border border-amber-300 rounded-2xl p-5 shadow-sm">
     <div class="flex items-start gap-3">
         <div class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-800 flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -49,8 +49,11 @@
         </div>
         <div>
             <h3 class="text-xs font-bold uppercase tracking-wider text-amber-900 mb-1">Mandatory Scope Declaration &amp; Negative Result Boundary</h3>
-            <p class="text-xs text-amber-800 leading-relaxed">
-                {{ record.scope_text }}
+            <p class="text-xs text-amber-900 leading-relaxed">
+                {{ record.scope_text or "Validated only for StyleGAN-family synthetic faces. Modern generators (diffusion/closed APIs) are not validated; a NOT FLAGGED result is not proof of authenticity." }}
+            </p>
+            <p class="text-xs text-amber-800 leading-relaxed mt-2 pt-2 border-t border-amber-200">
+                <b>Measured Pipeline Coverage:</b> StyleGAN-family facial artifact detection (recall ~77% test_indist / 63% test_xgen at real FPR ~1.2%); provenance verification only for original files that still carry intact cryptographic credentials or generation metadata. <b>Not validated:</b> modern generators (diffusion models / closed commercial APIs) on stripped, re-compressed, or screenshot images. A NOT FLAGGED result is <b>never proof of authenticity or human origin</b>.
             </p>
         </div>
     </div>
@@ -73,153 +76,205 @@
 </div>
 {% endif %}
 
-<!-- Executive Summary & Calibration Grid -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-    <!-- Executive Verdict Card -->
-    <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
+<!-- Executive Overall Verdict Header Card -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center justify-between mb-4">
+        <span class="text-xs font-bold uppercase tracking-wider text-gray-500">Executive Forensic Verdict</span>
+        <span class="text-xs text-gray-400 font-mono">{{ record.filename }}</span>
+    </div>
+
+    <!-- Big Overall Verdict Badge -->
+    <div class="mb-4">
+        {% set v = overall_verdict|default(record.overall_verdict)|default(record.verdict) %}
+        {% if 'PROVENANCE' in v %}
+            <div class="flex items-start gap-4 p-5 rounded-2xl bg-purple-50 border border-purple-300 text-purple-950">
+                <div class="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                    <i data-feather="award" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="text-xl font-extrabold uppercase tracking-wide leading-tight text-purple-900">AI PROVENANCE FOUND</div>
+                    <div class="text-xs text-purple-800 mt-1 leading-relaxed">
+                        Cryptographic Content Credentials (C2PA) or generative AI metadata markers were identified in the image container. Note: C2PA signature is present, signature NOT verified against trust list.
+                    </div>
+                </div>
+            </div>
+        {% elif 'possible AI mark' in v %}
+            <div class="flex items-start gap-4 p-5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950">
+                <div class="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                    <i data-feather="help-circle" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="text-xl font-extrabold uppercase tracking-wide leading-tight text-amber-900">UNCERTAIN - possible AI mark</div>
+                    <div class="text-xs text-amber-800 mt-1 leading-relaxed">
+                        A corner watermark pattern was detected. Because watermarks are susceptible to cropping, downscaling, and compression, this signal is corroborating only and does not constitute definitive proof.
+                    </div>
+                </div>
+            </div>
+        {% elif 'SYNTHETIC' in v %}
+            <div class="flex items-start gap-4 p-5 rounded-2xl bg-red-50 border border-red-300 text-red-950">
+                <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                    <i data-feather="alert-octagon" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="text-xl font-extrabold uppercase tracking-wide leading-tight text-red-900">LIKELY SYNTHETIC (StyleGAN-family)</div>
+                    <div class="text-xs text-red-800 mt-1 leading-relaxed">
+                        Forensic artifact signatures characteristic of StyleGAN generator architecture were detected in facial regions.
+                    </div>
+                </div>
+            </div>
+        {% elif 'UNCERTAIN' in v %}
+            <div class="flex items-start gap-4 p-5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950">
+                <div class="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                    <i data-feather="help-circle" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="text-xl font-extrabold uppercase tracking-wide leading-tight text-amber-900">UNCERTAIN</div>
+                    <div class="text-xs text-amber-800 mt-1 leading-relaxed">
+                        Score falls within the calibrated decision margin; neither synthetic attribution nor negative clearance is statistically supported.
+                    </div>
+                </div>
+            </div>
+        {% elif 'REJECT' in v %}
+            <div class="flex items-start gap-4 p-5 rounded-2xl bg-gray-50 border border-gray-300 text-gray-900">
+                <div class="w-10 h-10 rounded-xl bg-gray-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                    <i data-feather="slash" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="text-xl font-extrabold uppercase tracking-wide leading-tight text-gray-900">REJECTED</div>
+                    <div class="text-xs text-gray-700 mt-1 leading-relaxed">
+                        {% if record.reject_reason == 'NO_FACE' or record.reject_reason == 'no_face' %}
+                            Input rejected by face channel: No face detected. BlazeFace detector found zero faces meeting confidence threshold.
+                        {% elif record.reject_reason == 'FACE_TOO_SMALL' or record.reject_reason == 'face_too_small' %}
+                            Input rejected by face channel: Face too small. Detected face bounding box is below the 40px minimum resolution.
+                        {% elif record.reject_reason == 'INVALID' or record.reject_reason == 'invalid' %}
+                            Input rejected: Invalid payload. Image structure or dimensions do not meet ingestion requirements.
+                        {% else %}
+                            Input rejected: {{ record.reject_reason or 'No valid face detected' }}.
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        {% else %}
+            <div class="flex items-start gap-4 p-5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950">
+                <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                    <i data-feather="check-circle" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="text-xl font-extrabold uppercase tracking-wide leading-tight text-emerald-900">NOT FLAGGED</div>
+                    <div class="text-xs text-emerald-900 font-medium mt-1 leading-relaxed">
+                        No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors.
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Multi-Channel Breakdown: One Card Per Channel -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+    <!-- Channel 1: Provenance & Metadata Card -->
+    {% set prov_data = channels.provenance|default({}) %}
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
         <div>
             <div class="flex items-center justify-between mb-4">
-                <span class="text-xs font-bold uppercase tracking-wider text-gray-500">Executive Forensic Verdict</span>
-                <span class="text-xs text-gray-400 font-mono">{{ record.filename }}</span>
-            </div>
-
-            <!-- Big Verdict Badge -->
-            <div class="mb-6">
-                {% if 'SYNTHETIC' in record.verdict %}
-                    <div class="inline-flex items-center gap-3 px-5 py-3 rounded-2xl bg-red-100 border border-red-300 text-red-900">
-                        <i data-feather="alert-octagon" class="w-6 h-6 text-red-600"></i>
-                        <div>
-                            <div class="text-lg font-extrabold uppercase tracking-wide leading-tight">LIKELY SYNTHETIC (StyleGAN-family)</div>
-                            <div class="text-xs text-red-700">Forensic artifacts characteristic of StyleGAN generator architecture detected.</div>
-                        </div>
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                        <i data-feather="key" class="w-4 h-4"></i>
                     </div>
-                {% elif 'UNCERTAIN' in record.verdict %}
-                    <div class="inline-flex items-center gap-3 px-5 py-3 rounded-2xl bg-amber-100 border border-amber-300 text-amber-900">
-                        <i data-feather="help-circle" class="w-6 h-6 text-amber-600"></i>
-                        <div>
-                            <div class="text-lg font-extrabold uppercase tracking-wide leading-tight">UNCERTAIN</div>
-                            <div class="text-xs text-amber-700">Score falls within decision margin; neither synthetic attribution nor clearance is supported.</div>
-                        </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-gray-900">Channel 1: Digital Provenance</h3>
+                        <span class="text-[10px] text-gray-400 uppercase font-semibold">Binary Container Inspection</span>
                     </div>
-                {% elif 'REJECT' in record.verdict %}
-                    <div class="inline-flex items-center gap-3 px-5 py-3 rounded-2xl bg-gray-100 border border-gray-300 text-gray-800">
-                        <i data-feather="slash" class="w-6 h-6 text-gray-600"></i>
-                        <div>
-                            <div class="text-lg font-extrabold uppercase tracking-wide leading-tight">REJECTED</div>
-                            <div class="text-xs text-gray-600">
-                                {% if record.reject_reason == 'NO_FACE' or record.reject_reason == 'no_face' %}
-                                    Input rejected: No face detected. BlazeFace detector found zero faces meeting confidence threshold.
-                                {% elif record.reject_reason == 'FACE_TOO_SMALL' or record.reject_reason == 'face_too_small' %}
-                                    Input rejected: Face too small. Detected face bounding box is below the 40px minimum resolution.
-                                {% elif record.reject_reason == 'INVALID' or record.reject_reason == 'invalid' %}
-                                    Input rejected: Invalid payload. Image structure or dimensions do not meet ingestion requirements.
-                                {% else %}
-                                    Input rejected: {{ record.reject_reason or 'No valid face detected' }}.
-                                {% endif %}
-                            </div>
-                        </div>
-                    </div>
+                </div>
+                {% if prov_data.status == 'FLAGGED' %}
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-800">FLAGGED</span>
+                {% elif prov_data.status == 'UNCERTAIN' %}
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">UNCERTAIN</span>
                 {% else %}
-                    <div class="inline-flex items-center gap-3 px-5 py-3 rounded-2xl bg-emerald-100 border border-emerald-300 text-emerald-900">
-                        <i data-feather="check-circle" class="w-6 h-6 text-emerald-600"></i>
-                        <div>
-                            <div class="text-lg font-extrabold uppercase tracking-wide leading-tight">NOT FLAGGED</div>
-                            <div class="text-xs text-emerald-700">No StyleGAN artifact signatures detected. Does not confirm authenticity.</div>
-                        </div>
-                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-600">NOT FLAGGED</span>
                 {% endif %}
             </div>
 
-            <!-- Probability Bar & Gauge -->
-            {% if record.calibrated_probability is not none %}
-            {% set p = record.calibrated_probability %}
-            {% set t_low = thresholds.t_low|default(0.8682) %}
-            {% set t_high = thresholds.t_high|default(0.9156) %}
-            <div class="space-y-2 mb-4">
-                <div class="flex justify-between items-center text-xs text-gray-600">
-                    <span class="font-semibold">Platt-Calibrated Probability P(synthetic):</span>
-                    <span class="font-mono font-bold text-gray-900 text-sm">{{ "%.4f"|format(p) }} ({{ "%.1f"|format(p * 100) }}%)</span>
+            <div class="space-y-3 text-xs mb-4">
+                <div>
+                    <span class="text-gray-400 text-[11px] block">Checks Performed</span>
+                    <span class="text-gray-700 font-medium leading-relaxed block">{{ prov_data.checked|default('Cryptographic C2PA manifests, IPTC/XMP generation tags, PNG chunks, and corner visible watermarks') }}</span>
                 </div>
-
-                <!-- Custom Gauge Container -->
-                <div class="relative w-full h-7 bg-gray-100 rounded-xl overflow-hidden flex border border-gray-200">
-                    <!-- Zone 1: Not Flagged -->
-                    <div style="width: {{ t_low * 100 }}%;" class="bg-emerald-100 border-r border-emerald-400 flex items-center justify-start px-2">
-                        <span class="text-[10px] font-bold text-emerald-800 truncate">Not Flagged (&le; {{ "%.2f"|format(t_low) }})</span>
-                    </div>
-                    <!-- Zone 2: Uncertain -->
-                    <div style="width: {{ (t_high - t_low) * 100 }}%;" class="bg-amber-100 border-r border-amber-400 flex items-center justify-center px-1">
-                        <span class="text-[9px] font-bold text-amber-800 truncate">Uncertain</span>
-                    </div>
-                    <!-- Zone 3: Likely Synthetic -->
-                    <div style="width: {{ (1.0 - t_high) * 100 }}%;" class="bg-red-100 flex items-center justify-end px-2">
-                        <span class="text-[10px] font-bold text-red-800 truncate">Synthetic (&ge; {{ "%.2f"|format(t_high) }})</span>
-                    </div>
-
-                    <!-- Needle Marker -->
-                    <div class="absolute top-0 bottom-0 w-1 bg-black shadow" style="left: {{ [0, [p * 100, 99.5]|min]|max }}%;">
-                        <div class="w-3 h-3 bg-black -ml-1 -mt-0.5 rounded-full shadow"></div>
-                    </div>
-                </div>
-
-                <div class="flex justify-between text-[11px] text-gray-400 font-mono">
-                    <span>0.00 (Human-like)</span>
-                    <span>t_low: {{ "%.4f"|format(t_low) }}</span>
-                    <span>t_high: {{ "%.4f"|format(t_high) }}</span>
-                    <span>1.00 (Synthetic)</span>
+                <div>
+                    <span class="text-gray-400 text-[11px] block">Channel Findings</span>
+                    {% if prov_data.findings and prov_data.findings|length > 0 %}
+                        <ul class="list-disc list-inside space-y-1 text-gray-800 mt-1">
+                            {% for f in prov_data.findings %}
+                                <li>{{ f }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <span class="text-gray-500 italic block mt-1">No cryptographic credentials, generation tags, or visible watermark marks found.</span>
+                    {% endif %}
                 </div>
             </div>
-            {% endif %}
         </div>
 
-        <!-- Footer Stats -->
-        <div class="pt-4 border-t border-gray-100 grid grid-cols-3 gap-4 text-center">
-            <div>
-                <span class="block text-[11px] text-gray-400 uppercase font-bold">Decision Mode</span>
-                <span class="text-xs font-semibold text-gray-800 uppercase">{{ thresholds.mode|default('standard') }}</span>
-            </div>
-            <div>
-                <span class="block text-[11px] text-gray-400 uppercase font-bold">Raw Score</span>
-                <span class="text-xs font-mono font-semibold text-gray-800">{{ "%.4f"|format(record.raw_score) if record.raw_score is not none else 'N/A' }}</span>
-            </div>
-            <div>
-                <span class="block text-[11px] text-gray-400 uppercase font-bold">Faces Scored</span>
-                <span class="text-xs font-semibold text-gray-800">{{ per_face_results|length if per_face_results else (1 if thumbnail_b64 else 0) }}</span>
+        <!-- Blind Spot Disclosure -->
+        <div class="pt-3 border-t border-gray-100">
+            <div class="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-[11px] text-gray-600 leading-snug">
+                <span class="font-bold text-gray-700">Blind spot:</span> Stripped metadata, screenshots, compressed copies, or social media uploads remove provenance without altering the visual content.
             </div>
         </div>
     </div>
 
-    <!-- Forensic Chain of Custody Card -->
-    <div class="lg:col-span-1 bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
+    <!-- Channel 2: StyleGAN Facial Detector Card -->
+    {% set face_data = channels.stylegan_detector|default({}) %}
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 flex flex-col justify-between">
         <div>
-            <h3 class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-4 flex items-center gap-2">
-                <i data-feather="shield" class="w-4 h-4 text-brand"></i> Chain of Custody
-            </h3>
-            <div class="space-y-3 text-xs">
-                <div>
-                    <span class="block text-gray-400 text-[11px]">Analysis ID</span>
-                    <span class="font-semibold text-gray-900">#{{ record.id }}</span>
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
+                        <i data-feather="user" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-gray-900">Channel 2: StyleGAN Facial Detector</h3>
+                        <span class="text-[10px] text-gray-400 uppercase font-semibold">128px Harmonized Crop Probe</span>
+                    </div>
                 </div>
+                {% if 'SYNTHETIC' in record.verdict %}
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">FLAGGED</span>
+                {% elif 'UNCERTAIN' in record.verdict %}
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">UNCERTAIN</span>
+                {% elif 'REJECT' in record.verdict %}
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-600">REJECTED</span>
+                {% else %}
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">NOT FLAGGED</span>
+                {% endif %}
+            </div>
+
+            <div class="space-y-3 text-xs mb-4">
                 <div>
-                    <span class="block text-gray-400 text-[11px]">Timestamp (UTC)</span>
-                    <span class="font-medium text-gray-700">{{ record.created_at }}</span>
+                    <span class="text-gray-400 text-[11px] block">Checks Performed</span>
+                    <span class="text-gray-700 font-medium leading-relaxed block">{{ face_data.checked|default('Harmonized 128px crop of detected facial region(s) via frozen CLIP ViT-B/16 concat_last4 + linear probe') }}</span>
                 </div>
+                {% if record.calibrated_probability is not none %}
                 <div>
-                    <span class="block text-gray-400 text-[11px]">Target SHA-256</span>
-                    <span class="font-mono text-[10px] text-gray-700 break-all bg-gray-50 p-1.5 rounded block">{{ record.sha256 }}</span>
+                    <span class="text-gray-400 text-[11px] block">Calibrated Probability P(synthetic)</span>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span class="font-mono font-bold text-gray-900 text-sm">{{ "%.4f"|format(record.calibrated_probability) }}</span>
+                        <span class="text-gray-500 font-mono text-xs">(Thresholds: t_low={{ "%.4f"|format(thresholds.t_low|default(0.8682)) }}, t_high={{ "%.4f"|format(thresholds.t_high|default(0.9156)) }})</span>
+                    </div>
                 </div>
+                {% elif record.reject_reason %}
                 <div>
-                    <span class="block text-gray-400 text-[11px]">Model Architecture</span>
-                    <span class="font-medium text-gray-700">{{ record.model_version }}</span>
+                    <span class="text-gray-400 text-[11px] block">Rejection Reason</span>
+                    <span class="text-red-600 font-semibold block mt-1">{{ record.reject_reason }}</span>
                 </div>
-                <div>
-                    <span class="block text-gray-400 text-[11px]">Protocol Pre-Reg Hash</span>
-                    <span class="font-mono text-[10px] text-gray-700 break-all bg-gray-50 p-1.5 rounded block">{{ record.protocol_hash }}</span>
-                </div>
+                {% endif %}
             </div>
         </div>
-        <div class="mt-4 pt-3 border-t border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-400">
-            <i data-feather="check-circle" class="w-3.5 h-3.5 text-emerald-500"></i> Cryptographic integrity verified
+
+        <!-- Blind Spot Disclosure -->
+        <div class="pt-3 border-t border-gray-100">
+            <div class="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-[11px] text-gray-600 leading-snug">
+                <span class="font-bold text-gray-700">Blind spot:</span> Validated solely on StyleGAN-family facial artifacts; modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) are not validated and pass as NOT FLAGGED.
+            </div>
         </div>
     </div>
 </div>
@@ -245,7 +300,7 @@
                 {% else %}
                     <div class="text-center text-gray-400 p-4">
                         <i data-feather="user-x" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
-                        <p class="text-xs">No face crop available</p>
+                        <p class="text-xs">No face crop available (image rejected or no face found)</p>
                     </div>
                 {% endif %}
             </div>
@@ -320,40 +375,54 @@
 </div>
 {% endif %}
 
-<!-- Collapsible Forensic Reading Guide -->
-<div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden mb-8">
-    <details class="group">
-        <summary class="p-6 cursor-pointer flex items-center justify-between select-none hover:bg-gray-50/50 transition-colors">
-            <div class="flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-gray-100 text-gray-600 flex items-center justify-center">
-                    <i data-feather="help-circle" class="w-4 h-4"></i>
-                </div>
-                <div>
-                    <h3 class="text-sm font-bold text-gray-900">How to Read and Interpret This Forensic Result</h3>
-                    <p class="text-xs text-gray-500">Validation benchmarks, statistical bounds, and evidentiary limits.</p>
-                </div>
-            </div>
-            <i data-feather="chevron-down" class="w-5 h-5 text-gray-400 group-open:rotate-180 transition-transform"></i>
-        </summary>
-        <div class="px-6 pb-6 pt-2 text-xs text-gray-600 space-y-3 border-t border-gray-100 leading-relaxed">
-            <p>
-                <b>1. Validation Benchmarks &amp; Generator Recall:</b><br/>
-                This classifier is rigorously verified on StyleGAN-family architectures (StyleGAN, StyleGAN2, StyleGAN3), achieving <b>~70% recall at a 1% false positive rate</b>. On modern text-to-image diffusion pipelines (Midjourney v5/v6, DALL-E 3, SDXL, Flux), empirical recall drops to <b>~2%</b>. The detector cannot and does not claim detection capability against diffusion generators.
-            </p>
-            <p>
-                <b>2. Meaning of &ldquo;NOT FLAGGED&rdquo;:</b><br/>
-                A verdict of <span class="font-semibold text-emerald-700">NOT FLAGGED</span> signifies only that the input image lacks the high-frequency spectral and latent artifacts characteristic of StyleGAN models. <b>It is NEVER proof of authenticity or human origin.</b>
-            </p>
-            <p>
-                <b>3. Uncertainty Margin &amp; Degraded Inputs:</b><br/>
-                Scores falling between <span class="font-mono">t_low</span> and <span class="font-mono">t_high</span> represent ambiguous feature signatures where neither synthetic attribution nor negative clearance is statistically defensible. Low JPEG quality or motion blur dynamically widens this band to avoid false accusations.
-            </p>
-            <p>
-                <b>4. Sensitivity Heatmaps:</b><br/>
-                The occlusion map indicates which image regions contributed most heavily toward synthetic classification. Warm colors (red/orange) represent facial features whose occlusion dropped the synthetic score. They are interpretive aids, not pixel-level authenticity masks.
+<!-- What To Do Next Panel -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-8">
+    <div class="flex items-center gap-3 mb-4">
+        <div class="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+            <i data-feather="compass" class="w-4 h-4"></i>
+        </div>
+        <div>
+            <h2 class="text-base font-bold text-gray-900">Investigative Guidance: What to Do Next</h2>
+            <p class="text-xs text-gray-500">Recommended operational steps when evaluating suspect imagery.</p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-gray-700">
+        <div class="p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-1">
+            <span class="font-bold text-gray-900 flex items-center gap-1.5">
+                <i data-feather="download-cloud" class="w-3.5 h-3.5 text-brand"></i> 1. Request the Original Source File
+            </span>
+            <p class="text-gray-600 leading-relaxed">
+                Social media platforms and messaging apps aggressively re-encode images, stripping metadata and C2PA credentials. Always request the raw, direct uncompressed file from the capturing camera or authoring source.
             </p>
         </div>
-    </details>
+
+        <div class="p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-1">
+            <span class="font-bold text-gray-900 flex items-center gap-1.5">
+                <i data-feather="terminal" class="w-3.5 h-3.5 text-brand"></i> 2. Inspect File Metadata
+            </span>
+            <p class="text-gray-600 leading-relaxed">
+                Use ExifTool to check for private chunks (`caBX`), ICC profiles, generation parameter blocks, and operating system timestamps that may be absent from web views.
+            </p>
+        </div>
+
+        <div class="p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-1">
+            <span class="font-bold text-gray-900 flex items-center gap-1.5">
+                <i data-feather="search" class="w-3.5 h-3.5 text-brand"></i> 3. Run Reverse-Image Search
+            </span>
+            <p class="text-gray-600 leading-relaxed">
+                Search Google Lens, TinEye, and Yandex to locate earliest publication dates, identify whether the subject was cropped from a broader context, or discover public mentions of AI generation.
+            </p>
+        </div>
+
+        <div class="p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-1">
+            <span class="font-bold text-gray-900 flex items-center gap-1.5">
+                <i data-feather="check-square" class="w-3.5 h-3.5 text-brand"></i> 4. Request Authoritative Attestation
+            </span>
+            <p class="text-gray-600 leading-relaxed">
+                If the asset's provenance is disputed, request cryptographic proof of origin or witness statements from the custodian rather than relying exclusively on automated pixel classifiers.
+            </p>
+        </div>
+    </div>
 </div>
 {% endblock %}
-

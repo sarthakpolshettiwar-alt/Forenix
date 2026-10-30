@@ -4,6 +4,7 @@
 **Status:** Fix Phase 2 of 3 Closed as a Documented Result &mdash; No Detector Adopted  
 **Protocol Pre-Registration:** `C:\Dataset\trained\fix_protocol_p2.json`  
 **Bytes-on-Disk SHA-256:** `c20a36db58e0ed87f8ef75d5bf7175fa0d04b961629fac635e61d6397e32f4ce` (4,506 bytes)  
+*Integrity Note on Byte-Repair:* The file was initially written with an appended trailing newline by the editor/write tool (4,507 bytes, SHA-256 `009b466e...`). It was byte-repaired in binary mode by stripping the single trailing newline byte to restore the exact 4,506-byte pre-registered payload (`c20a36db...`). The underlying JSON content and AST are completely unchanged.  
 **Production Constraints:** Zero retraining, zero neural weight edits, zero threshold adjustments on primary StyleGAN classifier. Zero external weights downloaded.
 
 ---

@@ -86,6 +86,9 @@ CREATE TABLE IF NOT EXISTS deepfake_analyses (
     model_version TEXT NOT NULL,
     protocol_hash TEXT NOT NULL,
     scope_text TEXT NOT NULL,
+    channel_results_json TEXT,
+    provenance_json TEXT,
+    overall_verdict TEXT,
     FOREIGN KEY(user_id) REFERENCES User(id) ON DELETE CASCADE
 );
 

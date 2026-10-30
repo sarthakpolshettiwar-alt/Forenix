@@ -84,7 +84,43 @@ Empirical recall on StyleGAN is $\sim 70\%$ at a $1\%$ false positive rate. On m
 
 ---
 
-## 6. Database Migration & Schema
+## 6. Multi-Channel Forensic Architecture & Synthesis Policy
+
+To address modern generative models without compromising calibration on StyleGAN faces, Forenix Module 3 implements a dual-channel architecture:
+
+### 6.1 Channel 1: Digital Provenance & Metadata
+- **Checks Performed:** Cryptographic C2PA manifests (`c2pa` JUMBF boxes), IPTC/XMP generative AI metadata (`digitalSourceType: trainedAlgorithmicMedia`, generation software markers), PNG chunk analysis (`caBX`), and corner watermark template matching.
+- **Scope & Independence:** Runs across the entire file's container bytes before face detection. Operates even when no face exists in the image.
+- **Reporting Standard:** C2PA signature status is strictly reported as `"present, signature NOT verified"` (parsed without verification against a root trust list).
+- **Watermark Threshold:** Watermark alone produces `"UNCERTAIN - possible AI mark"`, never a definitive positive attribution.
+- **Blind Spot:** Stripped metadata, screenshots, compressed re-saves, or social media uploads strip container provenance without altering the visual image content.
+
+### 6.2 Channel 2: StyleGAN Facial Artifact Detector
+- **Checks Performed:** BlazeFace face detection, harmonized 128px face normalization, CLIP ViT-B/16 `concat_last4` representation, PCA dimensionality reduction, and calibrated logistic regression probe.
+- **Calibrated Thresholds:** $t_{\text{low}} = 0.8682$, $t_{\text{high}} = 0.9156$.
+- **Blind Spot:** Validated exclusively on StyleGAN-family facial artifacts (~77% recall on `test_indist`). Modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) pass as `NOT FLAGGED` because their artifact distributions lie outside StyleGAN feature space.
+
+### 6.3 Executive Verdict Synthesis Hierarchy
+```
+If C2PA or Generative AI Metadata found:
+    -> "AI PROVENANCE FOUND"
+Elif Corner Visible Watermark detected:
+    -> "UNCERTAIN - possible AI mark"
+Else:
+    -> Face Detector Verdict:
+       - LIKELY SYNTHETIC (StyleGAN-family)  [if p >= t_high]
+       - UNCERTAIN                          [if t_low < p < t_high or degraded input]
+       - NOT FLAGGED                        [if p <= t_low]
+       - REJECTED                           [if no face, face < 40px, or invalid input]
+```
+
+### 6.4 Mandatory Negative Result Disclaimer
+Whenever `NOT FLAGGED` is rendered in HTML, JSON, or PDF, the following disclaimer is displayed:
+> *"No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors."*
+
+---
+
+## 7. Database Migration & Schema
 
 ### Schema Definition (`schema.sql`)
 ```sql
@@ -106,6 +142,9 @@ CREATE TABLE IF NOT EXISTS deepfake_analyses (
     model_version TEXT NOT NULL,
     protocol_hash TEXT NOT NULL,
     scope_text TEXT NOT NULL,
+    channel_results_json TEXT,
+    provenance_json TEXT,
+    overall_verdict TEXT,
     FOREIGN KEY(user_id) REFERENCES User(id) ON DELETE CASCADE
 );
 
@@ -113,26 +152,27 @@ CREATE INDEX IF NOT EXISTS idx_deepfake_analyses_user ON deepfake_analyses(user_
 ```
 
 ### Non-Destructive Migration & Verification
-- Prior to migration, `usb_forensics.db` was backed up to `C:\Backups\usb_forensics.db.bak_step9` ($15,564,800$ bytes).
-- Migration applied cleanly via `database.setup_database()`.
-- Cascading delete verified: Deleting a `User` record automatically purges all associated `deepfake_analyses` records.
+- Prior to migration, `usb_forensics.db` was backed up to `C:\Backups\usb_forensics_pre_fix3.db` ($19,591,168$ bytes).
+- Non-destructive `ALTER TABLE` checks added to `database.setup_database()`.
+- Backward compatibility: Legacy database rows with `NULL` in `channel_results_json` render smoothly with fallback defaults in HTML, JSON, and PDF views.
 
 ---
 
-## 7. Verification & Automated Test Coverage
+## 8. Verification & Automated Test Coverage
 
-The integration is verified by `test_module3_web.py` (13 tests):
-- `test_anonymous_redirected_to_login`: Validates anonymous redirection on all 8 routes.
-- `test_csrf_enforcement_on_mutating_endpoints`: Rejects unauthenticated mutating POSTs with HTTP 400.
-- `test_decompression_bomb_defense`: Rejects oversized dimension bombs safely.
-- `test_ownership_isolation_returns_404`: Verifies IDOR defense (User Beta cannot read/delete User Alpha records).
-- `test_record_deletion_and_account_cascade`: Verifies record deletion and cascading removal on account deletion.
-- `test_rejection_pipeline_no_face`: Flat gray image returns `REJECTED` (`NO_FACE`).
-- `test_successful_face_analysis`: End-to-end inference on real face crop generates valid probability and visual blobs.
-- `test_upload_rejects_disallowed_extension`: Rejects non-image files (`.exe`).
-- `test_upload_rejects_fake_magic_bytes`: Rejects renamed binaries with fake `.jpg` extensions.
-- `test_upload_rejects_oversized_file`: Rejects uploads $> 10\text{MB}$.
-- `test_zero_raw_byte_retention`: Asserts no raw image columns or residual upload files exist.
-- `test_scope_and_verdict_language`: Confirms mandatory scope statement and absence of "authentic" or "real" conclusions.
-- `test_json_and_pdf_export`: Validates complete JSON payload and valid `%PDF-` document structure.
+The integration is verified by `test_module3_web.py` (23 tests):
+- Authentication & CSRF enforcement across all routes.
+- Input defenses: disallowed extensions, magic byte tampering, decompression bombs, 10MB limit.
+- Rate limiting: HTTP 429 after 20 analyses in 1 hour.
+- Ownership isolation: HTTP 404 on cross-user IDOR access attempts.
+- Rejection triage: distinct explanations for `NO_FACE`, `FACE_TOO_SMALL`, and `INVALID`.
+- Multi-face breakdown: per-face cards and calibrated scores.
+- Scope & verdict language: mandatory scope statement and absolute prohibition of "authentic" or "real" as conclusions.
+- Multi-channel tests:
+  - Provenance-positive synthetic PNG yields "AI PROVENANCE FOUND" across HTML, JSON, and PDF.
+  - Image with NO face still executes provenance channel.
+  - Mandatory NOT FLAGGED disclaimer presence.
+  - Prohibited terms audit across all serialized outputs.
+  - Legacy DB row safe rendering with backward-compatible defaults.
+  - Formal PDF dossier multi-channel forensic breakdown table.
 

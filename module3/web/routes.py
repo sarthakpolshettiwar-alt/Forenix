@@ -160,8 +160,9 @@ def analyze():
     # Execute production inference under thread lock
     try:
         with _INFERENCE_LOCK:
+            # Pass full raw_bytes so provenance can inspect container chunks/metadata while face detector inspects pixels
             res = run_inference(
-                image_input=img_rgb,
+                image_input=raw_bytes,
                 generate_heatmap=True,
                 heatmap_dir=None,
             )
@@ -213,6 +214,9 @@ def analyze():
             model_version=MODEL_VERSION,
             protocol_hash=PROTOCOL_HASH,
             scope_text=res.get("scope_text", MANDATORY_SCOPE_TEXT),
+            channel_results_json=json.dumps(res.get("channels", {})),
+            provenance_json=json.dumps(res.get("provenance", {})),
+            overall_verdict=str(res.get("overall_verdict", res.get("verdict", "REJECTED"))),
         )
     except Exception as e:
         logger.error(f"Failed to persist deepfake analysis record: {e}", exc_info=True)
@@ -262,6 +266,23 @@ def results(analysis_id: int):
     if record.get('heatmap_png'):
         heatmap_b64 = base64.b64encode(record['heatmap_png']).decode('ascii')
 
+    # Parse channel results and provenance
+    channels = {}
+    if record.get('channel_results_json'):
+        try:
+            channels = json.loads(record['channel_results_json'])
+        except Exception:
+            channels = {}
+
+    provenance = {}
+    if record.get('provenance_json'):
+        try:
+            provenance = json.loads(record['provenance_json'])
+        except Exception:
+            provenance = {}
+
+    overall_verdict = record.get('overall_verdict') or record.get('verdict') or 'REJECTED'
+
     return render_template(
         'deepfake/results.html',
         record=record,
@@ -270,6 +291,9 @@ def results(analysis_id: int):
         per_face_results=per_face_results,
         thumbnail_b64=thumbnail_b64,
         heatmap_b64=heatmap_b64,
+        channels=channels,
+        provenance=provenance,
+        overall_verdict=overall_verdict,
     )
 
 
@@ -317,6 +341,9 @@ def export_json(analysis_id: int):
         "model_version": record["model_version"],
         "protocol_hash": record["protocol_hash"],
         "scope_text": record["scope_text"],
+        "overall_verdict": record.get("overall_verdict") or record.get("verdict"),
+        "channels": json.loads(record["channel_results_json"]) if record.get("channel_results_json") else {},
+        "provenance": json.loads(record["provenance_json"]) if record.get("provenance_json") else {},
     }
 
     response_json = json.dumps(payload, indent=2, default=str)
