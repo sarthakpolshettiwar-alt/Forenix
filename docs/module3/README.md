@@ -61,9 +61,9 @@ Module 3 integrates a dual-channel forensic architecture that operates across bo
    - Modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E 3) are **out of scope** and pass as `NOT FLAGGED`.
 3. **NOT FLAGGED Mandatory Disclaimer**:
    - Every `NOT FLAGGED` report displays:
-     *"No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors."*
+     *"No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."*
 
-### Fix 3 Empirical Case Studies (18 Evaluated Artifacts)
+### Fix 3 Empirical Case Studies (22 Evaluated Artifacts)
 | Sample Name | Format / Condition | Overall Verdict | Channel 1 (Provenance) | Channel 2 (StyleGAN Detector) | Calibrated Prob |
 | :--- | :--- | :--- | :--- | :--- | :---: |
 | `fake.png` | PNG (Gemini original) | **AI PROVENANCE FOUND** | FLAGGED (C2PA/caBX) | NOT FLAGGED | 0.6519 |
@@ -78,6 +78,10 @@ Module 3 integrates a dual-channel forensic architecture that operates across bo
 | `Gemini_1jpu9g_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.4837 |
 | `Gemini_dafikuda_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.3363 |
 | `Gemini_z3ik8q_q85.jpg` | JPEG q85 (recompressed) | **UNCERTAIN - possible AI mark** | UNCERTAIN (Watermark) | NOT FLAGGED | 0.0040 |
+| `fake_screenshot_chain.jpg` | Screenshot chain (crop 6%, 1080w, q70) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.8091 |
+| `Gemini_1jpu9g_screenshot.jpg` | Screenshot chain (crop 6%, 1080w, q70) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.6852 |
+| `Gemini_dafikuda_screenshot.jpg`| Screenshot chain (crop 6%, 1080w, q70) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.7052 |
+| `Gemini_z3ik8q_screenshot.jpg` | Screenshot chain (crop 6%, 1080w, q70) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0436 |
 | `outside_fake_sebastian` | WEBP (Outside modern fake) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.7208 |
 | `outside_fake_antonio` | WEBP (Outside modern fake) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0612 |
 | `outside_fake_after1` | WEBP (Outside modern fake) | **NOT FLAGGED** | NOT FLAGGED (No metadata) | NOT FLAGGED | 0.0130 |

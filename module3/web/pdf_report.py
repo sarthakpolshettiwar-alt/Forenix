@@ -239,7 +239,7 @@ def generate_deepfake_pdf_report(
 
     if "NOT FLAGGED" in overall_verdict:
         nf_note = Paragraph(
-            "<font color='#047857'><b>Negative Result Notice:</b> No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors.</font>",
+            "<font color='#047857'><b>Negative Result Notice:</b> No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass.</font>",
             body_style
         )
         elements.append(nf_note)

@@ -54,6 +54,11 @@ MANDATORY_SCOPE_TEXT = (
     "a NOT FLAGGED result is not proof of authenticity."
 )
 
+NOT_FLAGGED_DISCLAIMER = (
+    "No channel flagged this image. "
+    "This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."
+)
+
 class ForensicVerdict(str):
     """String subclass that represents calibrated forensic verdicts while maintaining backward compatibility with legacy v1 checks."""
     def __new__(cls, forensic_val: str, legacy_val: str):

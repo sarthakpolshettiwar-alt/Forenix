@@ -116,7 +116,7 @@ Else:
 
 ### 6.4 Mandatory Negative Result Disclaimer
 Whenever `NOT FLAGGED` is rendered in HTML, JSON, or PDF, the following disclaimer is displayed:
-> *"No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors."*
+> *"No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."*
 
 ---
 

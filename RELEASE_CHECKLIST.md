@@ -76,7 +76,7 @@ All production weights, calibration bundles, frozen configurations, and protocol
   - Channel 1 (Digital Provenance & Metadata): Extracts C2PA Content Credentials (`present, signature NOT verified`), IPTC/XMP tags, and corner watermarks (watermark alone yields `UNCERTAIN - possible AI mark`).
   - Channel 2 (StyleGAN Facial Detector): Evaluates 128px face crops against frozen StyleGAN linear probe.
   - Multi-channel results UI & formal PDF report: Clear per-channel cards, blind spot disclosures, and mandatory negative result disclaimer:
-    *"No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors."*
+    *"No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."*
 
 ---
 

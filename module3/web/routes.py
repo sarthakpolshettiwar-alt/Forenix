@@ -326,6 +326,11 @@ def export_json(analysis_id: int):
         except Exception:
             per_face_results = []
 
+    overall_v = record.get("overall_verdict") or record.get("verdict")
+    not_flagged_disclaimer = None
+    if "NOT FLAGGED" in str(overall_v):
+        not_flagged_disclaimer = "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."
+
     payload = {
         "analysis_id": record["id"],
         "filename": record["filename"],
@@ -341,9 +346,10 @@ def export_json(analysis_id: int):
         "model_version": record["model_version"],
         "protocol_hash": record["protocol_hash"],
         "scope_text": record["scope_text"],
-        "overall_verdict": record.get("overall_verdict") or record.get("verdict"),
+        "overall_verdict": overall_v,
         "channels": json.loads(record["channel_results_json"]) if record.get("channel_results_json") else {},
         "provenance": json.loads(record["provenance_json"]) if record.get("provenance_json") else {},
+        "not_flagged_disclaimer": not_flagged_disclaimer,
     }
 
     response_json = json.dumps(payload, indent=2, default=str)

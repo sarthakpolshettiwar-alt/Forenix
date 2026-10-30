@@ -481,6 +481,7 @@ def predict(
         "status": "ok",
         "verdict": headline_verdict,
         "overall_verdict": overall_v,
+        "not_flagged_disclaimer": "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass." if overall_v == VERDICT_NOT_FLAGGED else None,
         "channels": channels,
         "evidence": evidence,
         "scope": MANDATORY_SCOPE_TEXT,

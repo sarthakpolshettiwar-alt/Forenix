@@ -699,14 +699,21 @@ class TestModule3WebIntegration(unittest.TestCase):
         self._login_as(self.user_alpha['id'])
         res = self.client.get(f'/deepfake-detection/results/{analysis_id}')
         html_text = res.get_data(as_text=True)
-        required_disclaimer = "No channel flagged this image. This is not proof of authenticity: modern AI generators, manual editing, and novel synthesis methods leave no trace on these detectors."
-        self.assertIn(required_disclaimer, html_text)
+        exact_disclaimer = "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."
+        self.assertIn(exact_disclaimer, html_text)
 
+        # Verify exact string in JSON export
+        json_res = self.client.get(f'/deepfake-detection/export/{analysis_id}')
+        self.assertEqual(json_res.status_code, 200)
+        json_data = json.loads(json_res.data)
+        self.assertEqual(json_data.get("not_flagged_disclaimer"), exact_disclaimer)
+
+        # Verify exact string in PDF export
         pdf_res = self.client.get(f'/deepfake-detection/report/{analysis_id}')
         self.assertEqual(pdf_res.status_code, 200)
         doc = pymupdf.open(stream=pdf_res.data, filetype="pdf")
         pdf_text = "".join(p.get_text() for p in doc)
-        self.assertIn("No channel flagged this image. This is not proof of authenticity", pdf_text)
+        self.assertIn(exact_disclaimer, ' '.join(pdf_text.split()))
 
     def test_authentic_genuine_never_appear_as_conclusions(self):
         """The words authentic and genuine must never appear as conclusions or verdicts."""
