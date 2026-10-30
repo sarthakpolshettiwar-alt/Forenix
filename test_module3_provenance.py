@@ -5,8 +5,8 @@ Unit and integration tests for Forenix Module 3 Provenance Channel:
 1. Synthetic PNG with injected 'parameters' text chunk is detected (AI PROVENANCE FOUND).
 2. Synthetic JPEG with IPTC/XMP trainedAlgorithmicMedia is detected (AI PROVENANCE FOUND).
 3. Clean image produces NO PROVENANCE FOUND and 0 false alarms.
-4. Forged/corrupted C2PA claim without valid signature is reported 'present and unverifiable', not 'valid'.
-5. Valid C2PA container (Google LLC / Google Generative AI) reports 'present and valid'.
+4. Forged/corrupted C2PA claim without valid signature is reported 'present and unverifiable'.
+5. Real C2PA container (Google LLC / Google Generative AI) reports 'present, signature NOT verified'.
 6. Watermark channel detects corner template and ignores clean corners.
 7. Forensic wording integrity: No output string ever contains 'authentic', 'genuine', or 'real' as a conclusion.
 """
@@ -104,10 +104,10 @@ class TestModule3Provenance(unittest.TestCase):
 
         c2pa_info = parse_c2pa(forged_png)
         self.assertEqual(c2pa_info["status"], "present and unverifiable")
-        self.assertNotEqual(c2pa_info["status"], "present and valid")
+        self.assertNotEqual(c2pa_info["status"], "present, signature NOT verified")
 
     def test_valid_c2pa_manifest_on_sample_fake_png(self):
-        """Real Gemini sample with valid Google C2PA manifest reports 'present and valid'."""
+        """Real Gemini sample with parsed Google C2PA manifest reports 'present, signature NOT verified'."""
         fake_path = r"C:\Dataset\samples\fake.png"
         if not os.path.isfile(fake_path):
             self.skipTest("fake.png not present")
@@ -116,7 +116,7 @@ class TestModule3Provenance(unittest.TestCase):
             raw_bytes = f.read()
 
         c2pa_info = parse_c2pa(raw_bytes)
-        self.assertEqual(c2pa_info["status"], "present and valid")
+        self.assertEqual(c2pa_info["status"], "present, signature NOT verified")
         self.assertEqual(c2pa_info["claim_generator"], "Google Generative AI")
         self.assertIn("Google LLC", c2pa_info["issuer"])
         self.assertTrue(c2pa_info["is_ai_generated"])

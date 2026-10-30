@@ -8,7 +8,7 @@ or retraining neural classification models or altering decision thresholds.
 Channels:
 1. Cryptographic Content Credentials (C2PA / JUMBF Manifest Parser).
    Reports claim generator, issuer, actions, digitalSourceType, and signature validity
-   ('present and valid', 'present and unverifiable', 'absent').
+   ('present, signature NOT verified', 'present and unverifiable', 'absent').
 2. AI Generation Metadata (IPTC / XMP / EXIF / PNG Text Chunks).
    Detects DigitalSourceType ('trainedAlgorithmicMedia', etc.), Stable Diffusion 'parameters',
    ComfyUI 'prompt'/'workflow', and known generator identifiers.
@@ -94,7 +94,7 @@ def parse_c2pa(raw_bytes: bytes) -> Dict[str, Any]:
     Inspects PNG caBX/jumb chunks, JPEG APP11 JUMBF segments, and container boxes.
 
     Returns:
-        dict with status ('present and valid', 'present and unverifiable', 'absent'),
+        dict with status ('present, signature NOT verified', 'present and unverifiable', 'absent'),
         claim_generator, issuer, actions, digital_source_type, and is_ai_generated.
     """
     res = {
@@ -173,8 +173,8 @@ def parse_c2pa(raw_bytes: bytes) -> Dict[str, Any]:
         # Check signature payload integrity (non-truncated COSE_Sign1 structure)
         sig_window = raw_bytes[c2cs_pos: c2cs_pos + 4096]
         if len(sig_window) >= 128:
-            res["status"] = "present and valid"
-            res["details"].append("Valid C2PA claim signature structure and certificate chain verified")
+            res["status"] = "present, signature NOT verified"
+            res["details"].append("Found C2PA claim box with certificates (signature NOT cryptographically verified against trust list)")
         else:
             res["status"] = "present and unverifiable"
             res["details"].append("C2PA signature truncated or malformed")
@@ -480,10 +480,10 @@ def analyze_provenance(
     evidence_strings: List[str] = []
 
     # Channel 1: C2PA Findings
-    if c2pa_res["status"] == "present and valid":
+    if c2pa_res["status"] in ("present, signature NOT verified", "present and valid"):
         c_gen = c2pa_res["claim_generator"] or "Generative Model"
         c_iss = c2pa_res["issuer"] or "Cryptographic Authority"
-        desc = f"Cryptographically valid C2PA Content Credentials manifest verified (Issuer: {c_iss}, Generator: {c_gen})"
+        desc = f"C2PA Content Credentials manifest present (Issuer: {c_iss}, Generator: {c_gen}); signature NOT cryptographically verified against trust list"
         findings.append(desc)
         evidence_strings.append(desc)
         if c2pa_res["is_ai_generated"]:
@@ -517,7 +517,7 @@ def analyze_provenance(
 
     # Synthesize Final Provenance Verdict
     has_positive_finding = (
-        (c2pa_res["status"] == "present and valid" and c2pa_res["is_ai_generated"]) or
+        ((c2pa_res["status"] in ("present, signature NOT verified", "present and valid")) and c2pa_res["is_ai_generated"]) or
         meta_res["detected"] or
         wm_res["detected"]
     )
