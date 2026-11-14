@@ -643,3 +643,4 @@ cid=17, name=channel_results_json,   type=TEXT,     notnull=0, dflt_value=None, 
 cid=18, name=provenance_json,        type=TEXT,     notnull=0, dflt_value=None,              pk=0
 cid=19, name=overall_verdict,        type=TEXT,     notnull=0, dflt_value=None,              pk=0
 ```
+
