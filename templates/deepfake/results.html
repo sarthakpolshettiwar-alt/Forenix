@@ -164,6 +164,9 @@
                     <div class="text-xs text-emerald-900 font-medium mt-1 leading-relaxed">
                         No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass.
                     </div>
+                    <div class="text-xs text-emerald-800 mt-1 leading-relaxed">
+                        The face detector is validated only for StyleGAN-family images; a low score on an image from a modern generator is weak evidence.
+                    </div>
                 </div>
             </div>
         {% endif %}
@@ -191,7 +194,7 @@
                 {% elif prov_data.status == 'UNCERTAIN' %}
                     <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">UNCERTAIN</span>
                 {% else %}
-                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-600">NOT FLAGGED</span>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-600">NO PROVENANCE FOUND</span>
                 {% endif %}
             </div>
 

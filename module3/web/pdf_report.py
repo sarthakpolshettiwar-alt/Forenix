@@ -273,7 +273,8 @@ def generate_deepfake_pdf_report(
 
     if "NOT FLAGGED" in overall_verdict:
         nf_note = Paragraph(
-            "<font color='#047857'><b>Negative Result Notice:</b> No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass.</font>",
+            "<font color='#047857'><b>Negative Result Notice:</b> No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass.<br/>"
+            "The face detector is validated only for StyleGAN-family images; a low score on an image from a modern generator is weak evidence.</font>",
             body_style
         )
         elements.append(nf_note)
@@ -304,13 +305,19 @@ def generate_deepfake_pdf_report(
     elif reject_reason:
         face_findings_str += f"<br/>Face Processing: Rejected ({esc(reject_reason)})"
 
+    raw_prov_status = prov_info.get('status')
+    if not raw_prov_status or raw_prov_status in ('NOT FLAGGED', 'NO PROVENANCE FOUND', 'N/A'):
+        prov_status_display = "NO PROVENANCE FOUND"
+    else:
+        prov_status_display = esc(raw_prov_status)
+
     channels_table_data = [
         [Paragraph("Forensic Channel", body_bold),
          Paragraph("Status &amp; Findings", body_bold),
          Paragraph("Checks Performed &amp; Blind Spot Disclosure", body_bold)],
         [
             Paragraph("<b>Channel 1: Provenance &amp; Metadata</b><br/><font color='#64748b' size='7'>Binary Container Analysis</font>", body_style),
-            Paragraph(f"<b>Status: {esc(prov_info.get('status', 'N/A'))}</b><br/>{prov_findings_str}", body_style),
+            Paragraph(f"<b>Status: {prov_status_display}</b><br/>{prov_findings_str}", body_style),
             Paragraph(f"<b>Checks:</b> {esc(prov_info.get('checked', 'C2PA, IPTC/XMP, PNG chunks, corner watermark'))}<br/><br/><b>Blind Spot:</b> {esc(prov_info.get('blind_spot', 'Stripped metadata, screenshots, or social media uploads remove provenance markers without altering visual content.'))}", body_style)
         ],
         [

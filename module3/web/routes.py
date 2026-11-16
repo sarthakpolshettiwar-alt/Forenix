@@ -329,9 +329,15 @@ def export_json(analysis_id: int):
     overall_v = record.get("overall_verdict") or record.get("verdict")
     not_flagged_disclaimer = None
     if "NOT FLAGGED" in str(overall_v):
-        not_flagged_disclaimer = "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."
+        not_flagged_disclaimer = (
+            "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass. "
+            "The face detector is validated only for StyleGAN-family images; a low score on an image from a modern generator is weak evidence."
+        )
 
     channels_dict = json.loads(record["channel_results_json"]) if record.get("channel_results_json") else {}
+    if "provenance" in channels_dict:
+        if channels_dict["provenance"].get("status") in ("NOT FLAGGED", "NO PROVENANCE FOUND", None, ""):
+            channels_dict["provenance"]["status"] = "NO PROVENANCE FOUND"
     exp_notice = (
         record.get("experimental_notice") or
         channels_dict.get("stylegan_detector", {}).get("experimental_notice") or

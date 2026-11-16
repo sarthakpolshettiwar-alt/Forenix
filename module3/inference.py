@@ -262,7 +262,7 @@ def predict(
         channels = {
             "provenance": {
                 "name": "Digital Provenance & Metadata",
-                "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NOT FLAGGED"),
+                "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NO PROVENANCE FOUND"),
                 "checked": "Cryptographic C2PA manifests, IPTC/XMP generation tags, and corner visible watermarks",
                 "result": prov_result["provenance_verdict"],
                 "details": {
@@ -338,7 +338,7 @@ def predict(
         channels = {
             "provenance": {
                 "name": "Digital Provenance & Metadata",
-                "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NOT FLAGGED"),
+                "status": "FLAGGED" if (prov_c2pa_ai or prov_meta_ai) else ("UNCERTAIN" if prov_wm_detected else "NO PROVENANCE FOUND"),
                 "checked": "Cryptographic C2PA manifests, IPTC/XMP generation tags, and corner visible watermarks",
                 "result": prov_result["provenance_verdict"],
                 "details": {
@@ -583,7 +583,10 @@ def predict(
         "status": "ok",
         "verdict": headline_verdict,
         "overall_verdict": overall_v,
-        "not_flagged_disclaimer": "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass." if overall_v == VERDICT_NOT_FLAGGED else None,
+        "not_flagged_disclaimer": (
+            "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass. "
+            "The face detector is validated only for StyleGAN-family images; a low score on an image from a modern generator is weak evidence."
+        ) if overall_v == VERDICT_NOT_FLAGGED else None,
         "channels": channels,
         "evidence": evidence,
         "scope": MANDATORY_SCOPE_TEXT,

@@ -700,13 +700,16 @@ class TestModule3WebIntegration(unittest.TestCase):
         res = self.client.get(f'/deepfake-detection/results/{analysis_id}')
         html_text = res.get_data(as_text=True)
         exact_disclaimer = "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."
+        exact_scope_line = "The face detector is validated only for StyleGAN-family images; a low score on an image from a modern generator is weak evidence."
         self.assertIn(exact_disclaimer, html_text)
+        self.assertIn(exact_scope_line, html_text)
 
         # Verify exact string in JSON export
         json_res = self.client.get(f'/deepfake-detection/export/{analysis_id}')
         self.assertEqual(json_res.status_code, 200)
         json_data = json.loads(json_res.data)
-        self.assertEqual(json_data.get("not_flagged_disclaimer"), exact_disclaimer)
+        self.assertIn(exact_disclaimer, json_data.get("not_flagged_disclaimer", ""))
+        self.assertIn(exact_scope_line, json_data.get("not_flagged_disclaimer", ""))
 
         # Verify exact string in PDF export
         pdf_res = self.client.get(f'/deepfake-detection/report/{analysis_id}')
@@ -714,6 +717,64 @@ class TestModule3WebIntegration(unittest.TestCase):
         doc = pymupdf.open(stream=pdf_res.data, filetype="pdf")
         pdf_text = "".join(p.get_text() for p in doc)
         self.assertIn(exact_disclaimer, ' '.join(pdf_text.split()))
+        self.assertIn(exact_scope_line, ' '.join(pdf_text.split()))
+
+    def test_provenance_no_finding_label_is_no_provenance_found(self):
+        """In results page, JSON, and PDF, the Provenance channel's no-finding label is 'NO PROVENANCE FOUND'."""
+        analysis_id = create_deepfake_analysis(
+            user_id=self.user_alpha['id'],
+            filename="clean_test.png",
+            sha256="f" * 64,
+            verdict=VERDICT_NOT_FLAGGED,
+            calibrated_probability=0.0120,
+            raw_score=-4.5,
+            thresholds_json='{"t_low": 0.8682, "t_high": 0.9156, "mode": "standard"}',
+            reject_reason=None,
+            per_face_json='[]',
+            quality_json='{}',
+            thumbnail_png=None,
+            heatmap_png=None,
+            model_version="Step 5 aug model",
+            protocol_hash="861e9e73" * 8,
+            scope_text=MANDATORY_SCOPE_TEXT,
+            channel_results_json=json.dumps({
+                "provenance": {
+                    "status": "NO PROVENANCE FOUND",
+                    "checked": "Cryptographic C2PA manifests, IPTC/XMP generation tags, and corner visible watermarks",
+                    "findings": [],
+                    "blind_spot": "Stripped metadata removes provenance."
+                },
+                "stylegan_detector": {
+                    "status": "NOT FLAGGED",
+                    "checked": "Harmonized 128px crop of detected facial region(s)",
+                    "result": "NOT FLAGGED",
+                    "blind_spot": "Modern generators pass as NOT FLAGGED."
+                }
+            }),
+            overall_verdict=VERDICT_NOT_FLAGGED,
+            db_path=TEST_DB,
+        )
+
+        self._login_as(self.user_alpha['id'])
+
+        # 1. HTML Verification
+        res_page = self.client.get(f'/deepfake-detection/results/{analysis_id}')
+        html_text = res_page.get_data(as_text=True)
+        self.assertIn("NO PROVENANCE FOUND", html_text)
+
+        # 2. JSON Export Verification
+        res_json = self.client.get(f'/deepfake-detection/export/{analysis_id}')
+        data_json = json.loads(res_json.data)
+        self.assertEqual(data_json["channels"]["provenance"]["status"], "NO PROVENANCE FOUND")
+        self.assertEqual(data_json["overall_verdict"], "NOT FLAGGED")
+
+        # 3. PDF Export Verification
+        res_pdf = self.client.get(f'/deepfake-detection/report/{analysis_id}')
+        self.assertEqual(res_pdf.status_code, 200)
+        doc = pymupdf.open(stream=res_pdf.data, filetype="pdf")
+        pdf_text = "".join(p.get_text() for p in doc)
+        self.assertIn("NO PROVENANCE FOUND", pdf_text)
+        self.assertIn("NOT FLAGGED", pdf_text)
 
     def test_authentic_genuine_never_appear_as_conclusions(self):
         """The words authentic and genuine must never appear as conclusions or verdicts."""
