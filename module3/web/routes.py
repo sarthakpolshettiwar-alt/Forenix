@@ -331,6 +331,15 @@ def export_json(analysis_id: int):
     if "NOT FLAGGED" in str(overall_v):
         not_flagged_disclaimer = "No channel flagged this image. This is not proof that it is authentic: modern generators, stripped metadata, screenshots and compressed copies can pass."
 
+    channels_dict = json.loads(record["channel_results_json"]) if record.get("channel_results_json") else {}
+    exp_notice = (
+        record.get("experimental_notice") or
+        channels_dict.get("stylegan_detector", {}).get("experimental_notice") or
+        channels_dict.get("face_detector", {}).get("experimental_notice")
+    )
+    if not exp_notice and "Generalized" in str(channels_dict.get("face_detector", {}).get("name", "")):
+        exp_notice = "EXPERIMENTAL - NOT VALIDATED: This model mode failed non-visual shortcut audits and is not validated for forensic casework."
+
     payload = {
         "analysis_id": record["id"],
         "filename": record["filename"],
@@ -347,9 +356,10 @@ def export_json(analysis_id: int):
         "protocol_hash": record["protocol_hash"],
         "scope_text": record["scope_text"],
         "overall_verdict": overall_v,
-        "channels": json.loads(record["channel_results_json"]) if record.get("channel_results_json") else {},
+        "channels": channels_dict,
         "provenance": json.loads(record["provenance_json"]) if record.get("provenance_json") else {},
         "not_flagged_disclaimer": not_flagged_disclaimer,
+        "experimental_notice": exp_notice,
     }
 
     response_json = json.dumps(payload, indent=2, default=str)

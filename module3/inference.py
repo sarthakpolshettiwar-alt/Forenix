@@ -76,8 +76,17 @@ OVERALL_AI_PROVENANCE_FOUND = "AI PROVENANCE FOUND"
 OVERALL_UNCERTAIN_WATERMARK = "UNCERTAIN - possible AI mark"
 
 
-FROZEN_MODEL_PATH = r"C:\Dataset\trained\harm128_aug_model.joblib"
-CALIBRATOR_PATH = r"C:\Dataset\trained\step8_calibrator.joblib"
+# Model Paths: Baseline (Harm128 StyleGAN-focused) vs Generalized (Native Multi-Generator)
+BASELINE_MODEL_PATH = r"C:\Dataset\trained\harm128_aug_model.joblib"
+BASELINE_CALIBRATOR_PATH = r"C:\Dataset\trained\step8_calibrator.joblib"
+
+REPO_MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "module3")
+GENERALIZED_MODEL_PATH = os.path.join(REPO_MODELS_DIR, "generalized_model.joblib") if os.path.isfile(os.path.join(REPO_MODELS_DIR, "generalized_model.joblib")) else r"C:\Dataset\trained\generalized_model.joblib"
+GENERALIZED_CALIBRATOR_PATH = os.path.join(REPO_MODELS_DIR, "generalized_calibrator.joblib") if os.path.isfile(os.path.join(REPO_MODELS_DIR, "generalized_calibrator.joblib")) else r"C:\Dataset\trained\generalized_calibrator.joblib"
+
+# Backward compatibility aliases
+FROZEN_MODEL_PATH = BASELINE_MODEL_PATH
+CALIBRATOR_PATH = BASELINE_CALIBRATOR_PATH
 PROVISIONAL_THRESHOLD = 0.5097246766090393  # Legacy Step 5 threshold
 THRESHOLD_LABEL = "provisional until Step 8 (Step 8 calibrated: t_low=0.8682, t_high=0.9156)"
 
@@ -86,6 +95,8 @@ _GLOBAL_DETECTOR = None
 _GLOBAL_CLIP_MODEL = None
 _GLOBAL_AUG_BUNDLE = None
 _GLOBAL_CALIBRATOR = None
+_GLOBAL_GEN_BUNDLE = None
+_GLOBAL_GEN_CALIBRATOR = None
 
 
 def get_default_detector():
@@ -121,6 +132,25 @@ def get_default_calibrator(calibrator_path=CALIBRATOR_PATH):
     return _GLOBAL_CALIBRATOR
 
 
+def get_generalized_aug_bundle(model_path=GENERALIZED_MODEL_PATH):
+    global _GLOBAL_GEN_BUNDLE
+    if _GLOBAL_GEN_BUNDLE is None:
+        if not os.path.isfile(model_path):
+            raise FileNotFoundError(f"Generalized model bundle not found at {model_path}")
+        _GLOBAL_GEN_BUNDLE = joblib.load(model_path)
+    return _GLOBAL_GEN_BUNDLE
+
+
+def get_generalized_calibrator(calibrator_path=GENERALIZED_CALIBRATOR_PATH):
+    global _GLOBAL_GEN_CALIBRATOR
+    if _GLOBAL_GEN_CALIBRATOR is None:
+        if os.path.isfile(calibrator_path):
+            _GLOBAL_GEN_CALIBRATOR = joblib.load(calibrator_path)
+        else:
+            _GLOBAL_GEN_CALIBRATOR = None
+    return _GLOBAL_GEN_CALIBRATOR
+
+
 
 def _extract_raw_bytes(image_input: Union[str, pathlib.Path, Image.Image, io.BytesIO, bytes]) -> bytes:
     """Safely extracts raw container bytes from various input types in memory without persistent disk staging."""
@@ -149,36 +179,71 @@ def predict(
     use_clean_model: bool = False,
     generate_heatmap: bool = False,
     heatmap_dir: Optional[str] = None,
+    model_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Arbitrary image deepfake detection pipeline (v2).
-    Fully backward compatible with v1 raw scores while providing Step 8 forensic calibration,
-    three-way verdicts, uncertainty bands, input quality checking, and sensitivity maps.
+    Arbitrary image deepfake detection pipeline (v2 / generalized).
+    Fully backward compatible with v1 raw scores while providing calibrated probabilities,
+    three-way verdicts, uncertainty bands, input quality checking, sensitivity maps,
+    and generalized multi-generator detection capabilities.
     """
-    # 0. Initialize models
+    # 0. Initialize models and resolve model mode
     if detector is None:
         detector = get_default_detector()
     if clip_model is None:
         clip_model = get_default_clip_model(device=device)
+
+    if model_mode is None:
+        if aug_bundle is not None:
+            is_gen = (aug_bundle.get("feature_type") == "native_concat_last4" or 
+                      aug_bundle.get("training_metadata", {}).get("generator_pools") is not None)
+            model_mode = "generalized" if is_gen else "baseline"
+        else:
+            model_mode = os.environ.get("FORENIX_MODEL_MODE", "baseline")
+
     if aug_bundle is None:
-        aug_bundle = get_default_aug_bundle()
+        if model_mode == "generalized" and os.path.isfile(GENERALIZED_MODEL_PATH):
+            aug_bundle = get_generalized_aug_bundle()
+            if calibrator_bundle is None and os.path.isfile(GENERALIZED_CALIBRATOR_PATH):
+                calibrator_bundle = get_generalized_calibrator()
+        else:
+            aug_bundle = get_default_aug_bundle()
+            if calibrator_bundle is None:
+                calibrator_bundle = get_default_calibrator()
+
     if calibrator_bundle is None:
         calibrator_bundle = get_default_calibrator()
+
+    is_generalized = (aug_bundle.get("feature_type") == "native_concat_last4" or 
+                      aug_bundle.get("training_metadata", {}).get("generator_pools") is not None)
+
+    exp_notice = (
+        "EXPERIMENTAL - NOT VALIDATED: This model mode failed non-visual shortcut audits and is not validated for forensic casework."
+        if is_generalized else None
+    )
 
     scaler = aug_bundle["clean_trained_scaler"] if use_clean_model else aug_bundle["scaler"]
     clf = aug_bundle["clean_trained_model"] if use_clean_model else aug_bundle["model"]
 
     # Extract raw container bytes for provenance analysis (runs even if no face exists)
     raw_file_bytes = _extract_raw_bytes(image_input)
-    prov_result = analyze_provenance(raw_file_bytes) if raw_file_bytes else {
-        "status": "absent",
-        "c2pa": {"status": "absent", "is_ai_generated": False, "issuer": None, "claim_generator": None},
-        "ai_metadata": {"detected": False, "generator_matches": [], "digital_source_type": None},
-        "watermark": {"detected": False, "match_score": 0.0, "best_corner": None},
-        "findings": ["No file bytes available for provenance extraction"],
-        "provenance_verdict": VERDICT_NO_PROVENANCE_FOUND,
-        "evidence_strings": []
-    }
+    prov_result = None
+    if raw_file_bytes:
+        try:
+            prov_result = analyze_provenance(raw_file_bytes)
+        except Exception:
+            prov_result = None
+
+    if not prov_result:
+        prov_result = {
+            "status": "absent",
+            "c2pa": {"status": "absent", "is_ai_generated": False, "issuer": None, "claim_generator": None},
+            "ai_metadata": {"detected": False, "generator_matches": [], "digital_source_type": None},
+            "watermark": {"detected": False, "match_score": 0.0, "best_corner": None},
+            "findings": ["No file bytes available for provenance extraction"],
+            "provenance_verdict": VERDICT_NO_PROVENANCE_FOUND,
+            "evidence_strings": []
+        }
 
     prov_c2pa_ai = prov_result["c2pa"].get("is_ai_generated", False)
     prov_meta_ai = prov_result["ai_metadata"].get("detected", False)
@@ -221,6 +286,8 @@ def predict(
         }
         evidence = list(prov_result.get("evidence_strings", []))
         evidence.append(f"StyleGAN Face Detector: Rejection ({reject_reason}).")
+        if exp_notice:
+            evidence.append(f"Model Mode Notice: {exp_notice}")
 
         return {
             "status": "rejected",
@@ -230,6 +297,7 @@ def predict(
             "evidence": evidence,
             "scope": MANDATORY_SCOPE_TEXT,
             "provenance": prov_result,
+            "experimental_notice": exp_notice,
             "num_faces": 0,
             "probability": None,
             "raw_probability": None,
@@ -294,6 +362,8 @@ def predict(
         }
         evidence = list(prov_result.get("evidence_strings", []))
         evidence.append(f"StyleGAN Face Detector: Rejection ({face_reject_reason}).")
+        if exp_notice:
+            evidence.append(f"Model Mode Notice: {exp_notice}")
 
         return {
             "status": "rejected",
@@ -303,6 +373,7 @@ def predict(
             "evidence": evidence,
             "scope": MANDATORY_SCOPE_TEXT,
             "provenance": prov_result,
+            "experimental_notice": exp_notice,
             "num_faces": len(raw_detections),
             "probability": None,
             "raw_probability": None,
@@ -330,12 +401,15 @@ def predict(
     for d in valid_detections:
         bx, by, bw, bh = d["box"]
         side_px, x1, y1, x2, y2 = get_crop_geometry(bx, by, bw, bh)
-        crop_harm128 = extract_crop_harm128(img_rgb, x1, y1, x2, y2)
-        crops.append(crop_harm128)
-        crop_blurs.append(compute_crop_blur(crop_harm128))
+        if is_generalized:
+            crop_img = img_rgb.crop((x1, y1, x2, y2)).resize((224, 224), Image.Resampling.BICUBIC)
+        else:
+            crop_img = extract_crop_harm128(img_rgb, x1, y1, x2, y2)
+        crops.append(crop_img)
+        crop_blurs.append(compute_crop_blur(crop_img))
 
         # Normalized CLIP tensor
-        arr = np.asarray(crop_harm128, dtype=np.float32).transpose(2, 0, 1) / 255.0
+        arr = np.asarray(crop_img, dtype=np.float32).transpose(2, 0, 1) / 255.0
         norm = (arr - CLIP_MEAN) / CLIP_STD
         face_meta.append({
             "box": (int(bx), int(by), int(bw), int(bh)),
@@ -384,11 +458,19 @@ def predict(
     headline_idx = int(np.argmax(calibrated_probs))
     headline_crop_blur = crop_blurs[headline_idx]
 
-    # Adaptive compression & blur aware thresholds for headline face
-    t_low, t_high, mode, quality_notice = get_adaptive_thresholds(
-        jpeg_quality=jpeg_quality,
-        blur_metric=headline_crop_blur
-    )
+    # Threshold selection (Generalized calibrated thresholds vs Baseline adaptive thresholds)
+    if is_generalized and calibrator_bundle and "thresholds" in calibrator_bundle:
+        gen_th = calibrator_bundle["thresholds"]
+        t_low = float(gen_th.get("t_low", 0.478067))
+        t_high = float(gen_th.get("t_high", 0.902638))
+        mode = "generalized_forensic"
+        quality_notice = None
+    else:
+        # Adaptive compression & blur aware thresholds for headline face
+        t_low, t_high, mode, quality_notice = get_adaptive_thresholds(
+            jpeg_quality=jpeg_quality,
+            blur_metric=headline_crop_blur
+        )
 
     faces_result = []
     for i, meta in enumerate(face_meta):
@@ -416,6 +498,7 @@ def predict(
     max_raw_prob = float(max(raw_probs))
     max_cal_prob = float(max(calibrated_probs))
     headline_verdict = evaluate_verdict(max_cal_prob, t_low, t_high)
+    headline_idx = int(np.argmax(calibrated_probs))
     headline_box = face_meta[headline_idx]["box"]
 
     largest_idx = int(np.argmax([m["area"] for m in face_meta]))
@@ -446,6 +529,30 @@ def predict(
     else:
         overall_v = headline_verdict
 
+    detector_name = "Generalized Multi-Generator Face Detector" if is_generalized else "StyleGAN Facial Artifact Detector"
+    detector_checked = (
+        f"Native 224px crop of detected facial region(s) (N={len(faces_result)}) via frozen CLIP ViT-B/16 + generalized multi-generator probe"
+        if is_generalized
+        else f"Harmonized 128px crop of detected facial region(s) (N={len(faces_result)}) via frozen CLIP ViT-B/16 + calibrated probe"
+    )
+    detector_blindspot = (
+        "Trained across StyleGAN, diffusion, and latent generative architectures; novel unseen generators, low-resolution faces (<32px), heavy compression, or non-facial body modifications can still evade visual detection."
+        if is_generalized
+        else "Validated solely on StyleGAN-family facial artifacts; modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) are not validated and pass as NOT FLAGGED."
+    )
+
+    stylegan_channel = {
+        "name": detector_name,
+        "status": "FLAGGED" if headline_verdict == VERDICT_LIKELY_SYNTHETIC else ("UNCERTAIN" if headline_verdict == VERDICT_UNCERTAIN else "NOT FLAGGED"),
+        "checked": detector_checked,
+        "result": headline_verdict,
+        "calibrated_probability": max_cal_prob,
+        "raw_probability": max_raw_prob,
+        "thresholds": {"t_low": t_low, "t_high": t_high, "mode": mode},
+        "blind_spot": detector_blindspot,
+        "experimental_notice": exp_notice
+    }
+
     channels = {
         "provenance": {
             "name": "Digital Provenance & Metadata",
@@ -460,20 +567,15 @@ def predict(
             "findings": prov_result["findings"],
             "blind_spot": "Stripped metadata, screenshots, compressed copies, or social media uploads remove provenance markers without altering the visual content."
         },
-        "stylegan_detector": {
-            "name": "StyleGAN Facial Artifact Detector",
-            "status": "FLAGGED" if headline_verdict == VERDICT_LIKELY_SYNTHETIC else ("UNCERTAIN" if headline_verdict == VERDICT_UNCERTAIN else "NOT FLAGGED"),
-            "checked": f"Harmonized 128px crop of detected facial region(s) (N={len(faces_result)}) via frozen CLIP ViT-B/16 + calibrated probe",
-            "result": headline_verdict,
-            "calibrated_probability": max_cal_prob,
-            "raw_probability": max_raw_prob,
-            "thresholds": {"t_low": t_low, "t_high": t_high, "mode": mode},
-            "blind_spot": "Validated solely on StyleGAN-family facial artifacts; modern diffusion models (SD, Midjourney, FLUX) and closed APIs (Gemini, DALL-E) are not validated and pass as NOT FLAGGED."
-        }
+        "stylegan_detector": stylegan_channel,
+        "face_detector": stylegan_channel
     }
 
     evidence = list(prov_result.get("evidence_strings", []))
-    evidence.append(f"StyleGAN Face Detector: Headline calibrated probability is {max_cal_prob:.4f} ({headline_verdict}) across {len(faces_result)} face(s).")
+    detector_label = "Generalized Face Detector" if is_generalized else "StyleGAN Face Detector"
+    evidence.append(f"{detector_label}: Headline calibrated probability is {max_cal_prob:.4f} ({headline_verdict}) across {len(faces_result)} face(s).")
+    if exp_notice:
+        evidence.append(f"Model Mode Notice: {exp_notice}")
     if quality_notice:
         evidence.append(f"Quality Assessment: {quality_notice}")
 
@@ -486,6 +588,7 @@ def predict(
         "evidence": evidence,
         "scope": MANDATORY_SCOPE_TEXT,
         "provenance": prov_result,
+        "experimental_notice": exp_notice,
         "legacy_verdict": "fake" if max_raw_prob >= PROVISIONAL_THRESHOLD else "real",
         "probability": max_raw_prob,  # v1 compatibility
         "raw_probability": max_raw_prob,

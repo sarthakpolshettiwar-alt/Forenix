@@ -1,0 +1,52 @@
+{
+  "model_file": "C:\\Users\\Sarthak\\OneDrive\\Desktop\\Forenix\\models\\module3\\generalized_model.joblib",
+  "model_sha256": "0d3a4ddab6c32280565f9fbc3529477bfe0fa6b8e37c645464298d1f98e9f99d",
+  "calibrator_file": "C:\\Users\\Sarthak\\OneDrive\\Desktop\\Forenix\\models\\module3\\generalized_calibrator.joblib",
+  "calibrator_sha256": "186b9daa14b6e916d9679234f066dad54503413fdd012e4976dd99723f20acd2",
+  "feature_type": "native_concat_last4 (3072-d)",
+  "best_C": 0.005,
+  "thresholds": {
+    "t_low": 0.4780668020248413,
+    "t_high": 0.902637779712677
+  },
+  "validation_performance": {
+    "real_fpr": 1.0,
+    "real_specificity": 95.0,
+    "fake_recall": 86.67763157894737,
+    "fake_uncertain": 10.361842105263158
+  },
+  "sweep_results": [
+    {
+      "C": 0.005,
+      "val_auc": 0.9936571408991229,
+      "sg3_auc": 0.9876320312500001,
+      "x140k_auc": 0.9979078125,
+      "sdturbo_auc": 0.9999944196428572,
+      "composite": 0.9945697090382207
+    },
+    {
+      "C": 0.01,
+      "val_auc": 0.9932411595394737,
+      "sg3_auc": 0.9869609375,
+      "x140k_auc": 0.99763125,
+      "sdturbo_auc": 0.9999916294642858,
+      "composite": 0.9942132272086467
+    },
+    {
+      "C": 0.05,
+      "val_auc": 0.9915196683114035,
+      "sg3_auc": 0.98394609375,
+      "x140k_auc": 0.99673515625,
+      "sdturbo_auc": 0.9999414062499999,
+      "composite": 0.9927323985745614
+    },
+    {
+      "C": 0.1,
+      "val_auc": 0.9905124383223683,
+      "sg3_auc": 0.98216796875,
+      "x140k_auc": 0.9962285156249999,
+      "sdturbo_auc": 0.9998995535714286,
+      "composite": 0.9918641829182331
+    }
+  ]
+}

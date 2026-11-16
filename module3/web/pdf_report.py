@@ -134,6 +134,40 @@ def generate_deepfake_pdf_report(
     elements.append(scope_table)
     elements.append(Spacer(1, 0.15 * inch))
 
+    # Check for experimental notice
+    channels_check = {}
+    if record.get('channel_results_json'):
+        try:
+            channels_check = json.loads(record['channel_results_json'])
+        except Exception:
+            channels_check = {}
+
+    has_exp_notice = (
+        record.get("experimental_notice") or
+        channels_check.get("stylegan_detector", {}).get("experimental_notice") or
+        channels_check.get("face_detector", {}).get("experimental_notice") or
+        "Generalized" in str(channels_check.get("face_detector", {}).get("name", ""))
+    )
+    if has_exp_notice:
+        exp_banner_data = [
+            [Paragraph(
+                "<b>EXPERIMENTAL - NOT VALIDATED FOR FORENSIC EVIDENCE</b>",
+                ParagraphStyle('ExpTitle', parent=body_style, fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.HexColor('#991b1b'))
+            )],
+            [Paragraph(
+                "This report was generated using the candidate generalized model which failed non-visual shortcut audits (metadata AUC 0.93 - 1.00). It is NOT validated for legal or forensic casework. The standard production default is the frozen baseline detector.",
+                ParagraphStyle('ExpText', parent=body_style, fontSize=8, leading=11, textColor=colors.HexColor('#7f1d1d'))
+            )]
+        ]
+        exp_table = Table(exp_banner_data, colWidths=[7.2 * inch])
+        exp_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#fef2f2')),
+            ('BOX', (0, 0), (-1, -1), 1.5, colors.HexColor('#dc2626')),
+            ('PADDING', (0, 0), (-1, -1), 7),
+        ]))
+        elements.append(exp_table)
+        elements.append(Spacer(1, 0.12 * inch))
+
     # Parse JSON blobs safely
     thresholds = {}
     if record.get('thresholds_json'):
