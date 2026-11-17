@@ -94,9 +94,13 @@ def signup():
         return redirect(url_for('dashboard'))
         
     if request.method == 'POST':
-        username = request.form.get('username')
-        email = request.form.get('email')
-        password = request.form.get('password')
+        username = (request.form.get('username') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
+        password = request.form.get('password') or ''
+        
+        if not username or not email or not password:
+            flash("All fields are required.", "error")
+            return redirect(url_for('auth.signup'))
         
         if database.get_user_by_email(email):
             flash("Email already registered.", "error")
@@ -229,7 +233,7 @@ def reset_password():
         return redirect(url_for('auth.forgot_password'))
         
     if request.method == 'POST':
-        password = request.form.get('password')
+        password = request.form.get('password') or ''
         if len(password) < 8 or not any(c.isdigit() for c in password) or not any(c.isupper() for c in password):
             flash("Password does not meet complexity requirements.", "error")
             return render_template('auth/reset_password.html')

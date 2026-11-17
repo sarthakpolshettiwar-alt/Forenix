@@ -66,6 +66,7 @@ def insert_usb_devices(devices: List[UsbDevice], source_hive: str, db_path: str 
     cursor = conn.cursor()
     
     for device in devices:
+        lwt_val = device.last_write_time.isoformat() if hasattr(device.last_write_time, 'isoformat') and callable(device.last_write_time.isoformat) else (str(device.last_write_time) if device.last_write_time is not None else None)
         cursor.execute("SELECT id FROM USB_Device WHERE serial_number = ? AND source_hive = ?", (device.serial_number, source_hive))
         result = cursor.fetchone()
         
@@ -74,7 +75,7 @@ def insert_usb_devices(devices: List[UsbDevice], source_hive: str, db_path: str 
                 UPDATE USB_Device 
                 SET last_write_time = ?, vendor = ?, product = ?, revision = ?, friendly_name = ?, parent_id_prefix = ?
                 WHERE serial_number = ? AND source_hive = ?
-            """, (device.last_write_time, device.vendor, device.product, device.revision, device.friendly_name, device.parent_id_prefix, device.serial_number, source_hive))
+            """, (lwt_val, device.vendor, device.product, device.revision, device.friendly_name, device.parent_id_prefix, device.serial_number, source_hive))
         else:
             cursor.execute("""
                 INSERT INTO USB_Device (
@@ -84,7 +85,7 @@ def insert_usb_devices(devices: List[UsbDevice], source_hive: str, db_path: str 
             """, (
                 source_hive, device.vendor, device.product, device.revision,
                 device.serial_number, device.friendly_name, device.parent_id_prefix,
-                device.last_write_time
+                lwt_val
             ))
             
     conn.commit()
@@ -324,8 +325,10 @@ def delete_user_account(user_id, email):
     conn.execute('DELETE FROM TrustedDevices WHERE user_id = ?', (user_id,))
     conn.execute('DELETE FROM Login_Attempts WHERE email = ?', (email,))
     conn.execute('DELETE FROM PasswordReset WHERE email = ?', (email,))
+    conn.execute('DELETE FROM EmailVerificationToken WHERE user_id = ?', (user_id,))
     conn.execute('DELETE FROM email_analyses WHERE user_id = ?', (user_id,))
     conn.execute('DELETE FROM deepfake_analyses WHERE user_id = ?', (user_id,))
+    conn.execute('DELETE FROM malware_scans WHERE user_id = ?', (user_id,))
     conn.execute('DELETE FROM User WHERE id = ?', (user_id,))
     conn.commit()
     conn.close()

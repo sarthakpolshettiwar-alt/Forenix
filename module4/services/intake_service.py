@@ -119,6 +119,7 @@ def process_file_intake(
         ti_data = ti_manager.enrich_iocs(iocs_data=iocs_data, file_hashes=hashes)
         if ti_data.get("findings"):
             findings.extend(ti_data["findings"])
+            ti_data["findings"] = [f.to_dict() if hasattr(f, "to_dict") else f for f in ti_data["findings"]]
 
         # 6. Evaluate Explainable Risk Engine (Evidence correlation & anti-inflation)
         risk_assessment = evaluate_risk(findings, iocs_data=iocs_data, ti_data=ti_data)

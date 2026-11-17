@@ -42,7 +42,13 @@ class ScanRecord:
 
     def set_result_data(self, data: Dict[str, Any]) -> None:
         """Serializes dictionary into full_result_json."""
-        self.full_result_json = json.dumps(data, ensure_ascii=False)
+        def _json_default(o):
+            if hasattr(o, "to_dict") and callable(o.to_dict):
+                return o.to_dict()
+            if hasattr(o, "isoformat") and callable(o.isoformat):
+                return o.isoformat()
+            return str(o)
+        self.full_result_json = json.dumps(data, ensure_ascii=False, default=_json_default)
 
     def to_dict(self) -> Dict[str, Any]:
         """Converts ScanRecord to dictionary for serialization or UI passing."""

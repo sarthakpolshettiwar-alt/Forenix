@@ -145,6 +145,9 @@ def add_security_headers(response):
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['X-XSS-Protection'] = '1; mode=block'
     response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    if request.endpoint != 'static':
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
     if is_production:
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     return response
