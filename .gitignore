@@ -9,11 +9,14 @@ usb_forensics.db
 __pycache__/
 venv/
 .venv/
+.venv_gpu/
 uploads/
 temp_samples/
 *.pdf
 scratch/
 data/
+datasets/
+kaggle.json
 *.npy
 *.pt
 *.safetensors

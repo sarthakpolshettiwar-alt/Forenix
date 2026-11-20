@@ -172,5 +172,18 @@ class TestMLSafety(unittest.TestCase):
                             f"Line {call_node.lineno}: weights_only must be set to True")
 
 
+class TestGitIgnoreHardening(unittest.TestCase):
+
+    def test_gitignore_covers_sensitive_and_environment_paths(self):
+        """Verify .gitignore properly excludes secrets, environments, databases, and datasets."""
+        self.assertTrue(os.path.exists('.gitignore'), ".gitignore must exist")
+        with open('.gitignore', 'r', encoding='utf-8') as f:
+            lines = [line.strip() for line in f if line.strip() and not line.startswith('#')]
+
+        required_patterns = ['.env', '.venv/', '.venv_gpu/', 'kaggle.json', 'datasets/', '*.db']
+        for pattern in required_patterns:
+            self.assertIn(pattern, lines, f"Pattern {pattern} missing from .gitignore")
+
+
 if __name__ == '__main__':
     unittest.main()
