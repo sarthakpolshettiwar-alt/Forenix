@@ -125,10 +125,21 @@ def signup():
 @auth_bp.route('/logout')
 @login_required
 def logout():
-    logout_user()
     session.clear()
+    logout_user()
     flash("You have been logged out.", "success")
-    return redirect(url_for('auth.login'))
+    resp = redirect(url_for('auth.login'))
+    
+    # Explicitly clear Flask-Login's remember_token cookie on the response
+    config = current_app.config
+    cookie_name = config.get("REMEMBER_COOKIE_NAME", "remember_token")
+    domain = config.get("REMEMBER_COOKIE_DOMAIN")
+    path = config.get("REMEMBER_COOKIE_PATH", "/")
+    resp.delete_cookie(cookie_name, domain=domain, path=path)
+    
+    # Clear any trusted device token cookie
+    resp.delete_cookie('trusted_device_token', path='/')
+    return resp
 
 @auth_bp.route('/auth/google')
 def google_auth():
@@ -137,12 +148,27 @@ def google_auth():
 
 @auth_bp.route('/auth/google/callback')
 def google_callback():
-    token = current_app.oauth.google.authorize_access_token()
-    user_info = current_app.oauth.google.get('https://openidconnect.googleapis.com/v1/userinfo').json()
-    
+    try:
+        token = current_app.oauth.google.authorize_access_token()
+    except Exception as e:
+        error_desc = getattr(e, 'description', None) or str(e) or 'Authorization denied'
+        flash(f"Google authentication failed: {error_desc}", "error")
+        return redirect(url_for('auth.login'))
+        
+    user_info = token.get('userinfo')
+    if not user_info:
+        try:
+            resp = current_app.oauth.google.get('https://openidconnect.googleapis.com/v1/userinfo', token=token)
+            user_info = resp.json() if resp.status_code == 200 else {}
+        except Exception:
+            user_info = {}
+            
     email = user_info.get('email')
+    if not email:
+        flash("Could not retrieve verified email from Google account.", "error")
+        return redirect(url_for('auth.login'))
+        
     username = user_info.get('name', email.split('@')[0])
-    
     ip_addr = request.remote_addr
     
     # Check lockout
