@@ -34,15 +34,16 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__)
 is_production = os.environ.get('IS_PRODUCTION', 'False').lower() in ('true', '1', 't') or os.environ.get('FLASK_ENV') == 'production'
 raw_secret = os.environ.get('SECRET_KEY')
-if not raw_secret or raw_secret == 'default-dev-key':
+if not raw_secret or raw_secret in ('default-dev-key', 'secret-key-change-me', ''):
     if is_production:
-        import secrets
-        logger.warning("[SECURITY WARNING] Insecure or missing SECRET_KEY in production! Generating secure transient key.")
-        app.config['SECRET_KEY'] = secrets.token_hex(32)
+        raise RuntimeError("CRITICAL CONFIGURATION ERROR: SECRET_KEY must be explicitly set to a strong secret in production!")
     else:
         app.config['SECRET_KEY'] = 'default-dev-key'
 else:
     app.config['SECRET_KEY'] = raw_secret
+
+if is_production:
+    app.config['DEBUG'] = False
 
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(minutes=30)
 app.config['TEMPLATES_AUTO_RELOAD'] = True
@@ -51,6 +52,10 @@ app.config['TEMPLATES_AUTO_RELOAD'] = True
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_SECURE'] = is_production
+
+app.config['REMEMBER_COOKIE_HTTPONLY'] = True
+app.config['REMEMBER_COOKIE_SAMESITE'] = 'Lax'
+app.config['REMEMBER_COOKIE_SECURE'] = is_production
 
 # Max File Size Limit (100MB)
 app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024
@@ -138,13 +143,15 @@ def add_security_headers(response):
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data: blob: https://*.googleusercontent.com; "
-        "connect-src 'self';"
+        "connect-src 'self'; "
+        "frame-ancestors 'none';"
     )
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['X-XSS-Protection'] = '1; mode=block'
     response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+    response.headers['Server'] = 'Forenix'
     if request.endpoint != 'static':
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         response.headers['Pragma'] = 'no-cache'
