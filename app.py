@@ -425,7 +425,7 @@ def export_usb_sessions_json(hive_name):
         data = json.load(f)
 
     # Ownership enforcement: only owner can export
-    if data.get('user_id') and int(data['user_id']) != int(current_user.id):
+    if not data.get('user_id') or int(data['user_id']) != int(current_user.id):
         flash("Access denied: You can only view or export your own forensic reports.", "error")
         return redirect(url_for('usb_forensic'))
 
@@ -453,7 +453,7 @@ def export_usb_sessions_csv(hive_name):
         data = json.load(f)
 
     # Ownership enforcement: only owner can export
-    if data.get('user_id') and int(data['user_id']) != int(current_user.id):
+    if not data.get('user_id') or int(data['user_id']) != int(current_user.id):
         flash("Access denied: You can only view or export your own forensic reports.", "error")
         return redirect(url_for('usb_forensic'))
 
@@ -508,7 +508,7 @@ def generate_usb_report(hive_name):
         data = json.load(f)
 
     # Ownership enforcement: only owner can export report
-    if data.get('user_id') and int(data['user_id']) != int(current_user.id):
+    if not data.get('user_id') or int(data['user_id']) != int(current_user.id):
         flash("Access denied: You can only view or export your own forensic reports.", "error")
         return redirect(url_for('usb_forensic'))
         

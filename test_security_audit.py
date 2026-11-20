@@ -55,5 +55,93 @@ class TestSecurityAuditHeadersAndCookies(unittest.TestCase):
         self.assertIn("app.config['DEBUG'] = False", content)
 
 
+class TestUSBOwnershipEnforcement(unittest.TestCase):
+
+    def setUp(self):
+        app.config['TESTING'] = True
+        app.config['WTF_CSRF_ENABLED'] = False
+        self.client = app.test_client()
+        import database
+        from auth import User
+        with app.app_context():
+            database.setup_database()
+            self.user_row = database.get_user_by_id(1)
+            self.user = User.from_row(self.user_row)
+
+    def _login(self):
+        with self.client.session_transaction() as sess:
+            sess['_user_id'] = str(self.user.id)
+            sess['_fresh'] = True
+
+    def test_usb_report_ownership_cross_user_denied(self):
+        """A user cannot export JSON, CSV, or PDF of a USB session owned by another user."""
+        import json
+        self._login()
+        test_file = os.path.join(app.config['UPLOAD_FOLDER'], "sec_test_other_results.json")
+        try:
+            with open(test_file, 'w') as f:
+                json.dump({
+                    'user_id': 9999,  # Belongs to user 9999, not user 1
+                    'sessions': [],
+                    'devices': [],
+                    'risks': []
+                }, f)
+
+            for endpoint in ['/usb-forensic/export-json/sec_test_other',
+                             '/usb-forensic/export-csv/sec_test_other',
+                             '/usb-forensic/report/sec_test_other']:
+                resp = self.client.get(endpoint, follow_redirects=False)
+                self.assertEqual(resp.status_code, 302, f"Endpoint {endpoint} allowed cross-user access!")
+                self.assertTrue(resp.headers.get('Location', '').endswith('/usb-forensic'))
+        finally:
+            if os.path.exists(test_file):
+                os.remove(test_file)
+
+    def test_usb_report_ownership_missing_user_id_denied(self):
+        """A results file missing user_id must NOT default to public/accessible."""
+        import json
+        self._login()
+        test_file = os.path.join(app.config['UPLOAD_FOLDER'], "sec_test_null_results.json")
+        try:
+            with open(test_file, 'w') as f:
+                json.dump({
+                    # user_id is missing/None
+                    'sessions': [],
+                    'devices': [],
+                    'risks': []
+                }, f)
+
+            for endpoint in ['/usb-forensic/export-json/sec_test_null',
+                             '/usb-forensic/export-csv/sec_test_null',
+                             '/usb-forensic/report/sec_test_null']:
+                resp = self.client.get(endpoint, follow_redirects=False)
+                self.assertEqual(resp.status_code, 302, f"Endpoint {endpoint} allowed access to report without owner!")
+                self.assertTrue(resp.headers.get('Location', '').endswith('/usb-forensic'))
+        finally:
+            if os.path.exists(test_file):
+                os.remove(test_file)
+
+    def test_usb_report_ownership_matching_user_allowed(self):
+        """The legitimate owner can successfully export their own USB session report."""
+        import json
+        self._login()
+        test_file = os.path.join(app.config['UPLOAD_FOLDER'], "sec_test_owner_results.json")
+        try:
+            with open(test_file, 'w') as f:
+                json.dump({
+                    'user_id': self.user.id,
+                    'sessions': [{'session_id': 'sess1'}],
+                    'devices': [],
+                    'risks': []
+                }, f)
+
+            resp = self.client.get('/usb-forensic/export-json/sec_test_owner', follow_redirects=False)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.mimetype, 'application/json')
+        finally:
+            if os.path.exists(test_file):
+                os.remove(test_file)
+
+
 if __name__ == '__main__':
     unittest.main()
