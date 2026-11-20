@@ -143,5 +143,34 @@ class TestUSBOwnershipEnforcement(unittest.TestCase):
                 os.remove(test_file)
 
 
+class TestMLSafety(unittest.TestCase):
+
+    def test_torch_load_weights_only_enforced(self):
+        """All torch.load calls across repository must enforce weights_only=True to prevent arbitrary code execution."""
+        candidate_file = os.path.join('module3', 'train_candidate_c2_lora.py')
+        self.assertTrue(os.path.exists(candidate_file), f"{candidate_file} must exist")
+
+        with open(candidate_file, 'r', encoding='utf-8') as f:
+            tree = ast.parse(f.read(), filename=candidate_file)
+
+        torch_load_calls = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                func = node.func
+                # Match torch.load(...)
+                if (isinstance(func, ast.Attribute) and func.attr == 'load' and
+                        isinstance(func.value, ast.Name) and func.value.id == 'torch'):
+                    torch_load_calls.append(node)
+
+        self.assertGreaterEqual(len(torch_load_calls), 2, "Expected at least 2 torch.load calls in candidate training script")
+        for call_node in torch_load_calls:
+            weights_only_kw = [kw for kw in call_node.keywords if kw.arg == 'weights_only']
+            self.assertEqual(len(weights_only_kw), 1, f"Line {call_node.lineno}: torch.load missing weights_only parameter")
+            val = weights_only_kw[0].value
+            # Verify weights_only=True
+            self.assertTrue(isinstance(val, ast.Constant) and val.value is True,
+                            f"Line {call_node.lineno}: weights_only must be set to True")
+
+
 if __name__ == '__main__':
     unittest.main()

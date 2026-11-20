@@ -326,7 +326,7 @@ def main():
 
     if resume_ckpt.exists():
         print(f"Found checkpoint to resume from: {resume_ckpt}")
-        ckpt = torch.load(resume_ckpt, map_location=device)
+        ckpt = torch.load(resume_ckpt, map_location=device, weights_only=True)
         model.load_state_dict(ckpt["model_state_dict"])
         optimizer.load_state_dict(ckpt["optimizer_state_dict"])
         scaler.load_state_dict(ckpt["scaler_state_dict"])
@@ -458,7 +458,7 @@ def main():
     print("\n" + "=" * 80)
     print(f"LOADING BEST MODEL (EPOCH {best_epoch}) FOR FINAL VALIDATION & CONTROLS")
     print("=" * 80)
-    best_ckpt = torch.load(CHECKPOINT_DIR / "best_model.pt", map_location=device)
+    best_ckpt = torch.load(CHECKPOINT_DIR / "best_model.pt", map_location=device, weights_only=True)
     model.load_state_dict(best_ckpt["model_state_dict"])
     model.eval()
 
