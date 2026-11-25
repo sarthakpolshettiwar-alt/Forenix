@@ -29,23 +29,15 @@ class EntropyAnalyzer(BaseAnalyzer):
         findings: List[Finding] = []
 
         entropy_val = entropy_data["entropy"]
+        
+        # Whole-file Shannon entropy is strictly an informational, unscored metric.
+        # It never awards risk points or inflates the risk score.
         points = 0.0
+        finding_status = "INFO"
+        finding_sev = "INFO"
+        title = f"Shannon Entropy Measurement ({entropy_val:.2f} bits/byte)"
 
-        if entropy_val >= 7.5:
-            finding_status = "SUSPICIOUS"
-            finding_sev = "MEDIUM"
-            points = 20.0
-            title = f"High Shannon Entropy Observed ({entropy_val:.2f} bits/byte)"
-        elif entropy_val >= 7.0:
-            finding_status = "INFO"
-            finding_sev = "LOW"
-            points = 5.0
-            title = f"Elevated Shannon Entropy ({entropy_val:.2f} bits/byte)"
-        else:
-            finding_status = "CLEAN"
-            finding_sev = "LOW"
-            points = 0.0
-            title = f"Normal Byte Distribution Entropy ({entropy_val:.2f} bits/byte)"
+        entropy_data["unscored_metric"] = entropy_val
 
         findings.append(Finding(
             category="Entropy Analysis",
@@ -56,11 +48,12 @@ class EntropyAnalyzer(BaseAnalyzer):
             explanation=entropy_data["interpretation"],
             evidence={
                 "entropy_score": entropy_val,
+                "unscored_metric": entropy_val,
                 "total_bytes_analyzed": entropy_data["total_bytes"],
                 "scale": "0.00 to 8.00 bits/byte",
                 "disclaimer": entropy_data["forensic_disclaimer"]
             },
-            points=points
+            points=0.0
         ))
 
         return entropy_data, findings

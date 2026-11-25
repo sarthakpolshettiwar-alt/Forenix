@@ -246,20 +246,20 @@ def analyze_pe_file(file_path: str, original_filename: str) -> Tuple[Dict[str, A
                     points=20.0
                 ))
 
-            # Check high entropy in code/data section
+            # Section entropy informational metric (Neutral forensic information, no points)
             if sec_entropy >= 7.2 and sec_name_raw != ".rsrc":
                 findings.append(Finding(
                     category="PE Analysis",
                     check_name="Section Entropy Anomaly",
-                    status="SUSPICIOUS",
-                    severity="LOW",
-                    title=f"Elevated Entropy in Section '{sec_name_raw}' ({sec_entropy:.2f} bits/byte)",
+                    status="INFO",
+                    severity="INFO",
+                    title=f"Section Entropy Metric: '{sec_name_raw}' ({sec_entropy:.2f} bits/byte)",
                     explanation=(
-                        f"Section '{sec_name_raw}' exhibits high byte-level entropy, which may indicate "
-                        "compressed code, encryption, or packing."
+                        f"Section '{sec_name_raw}' exhibits elevated byte randomness ({sec_entropy:.2f} bits/byte). "
+                        "Neutral informational observation; does not contribute risk points."
                     ),
-                    evidence={"section": sec_name_raw, "entropy": sec_entropy},
-                    points=10.0
+                    evidence={"section": sec_name_raw, "entropy": sec_entropy, "unscored_metric": sec_entropy},
+                    points=0.0
                 ))
 
             # Check unusual section name
@@ -324,18 +324,18 @@ def analyze_pe_file(file_path: str, original_filename: str) -> Tuple[Dict[str, A
                     "functions": dll_imports[:50]  # Bound function list for memory/display safety
                 })
 
-        # Generate individual suspicious API findings
+        # Generate individual suspicious API findings (Neutral forensic observations, zero points)
         if suspicious_apis:
             for s_api in suspicious_apis:
                 findings.append(Finding(
                     category="Suspicious APIs",
                     check_name=s_api["category"],
-                    status=s_api["severity"],
-                    severity="MEDIUM" if s_api["severity"] == "HIGH_RISK" else "LOW",
-                    title=f"Suspicious API Observed: {s_api['api']} ({s_api['dll']})",
-                    explanation=f"{s_api['description']} (Static import observation; does not confirm runtime invocation).",
+                    status="INFO",
+                    severity="INFO",
+                    title=f"API Import: {s_api['api']} ({s_api['dll']})",
+                    explanation=f"{s_api['description']} (Static import observation; neutral informational telemetry).",
                     evidence={"api": s_api["api"], "dll": s_api["dll"], "category": s_api["category"]},
-                    points=s_api["points"]
+                    points=0.0
                 ))
 
         # Check API Correlations (Combinations)
@@ -360,20 +360,37 @@ def analyze_pe_file(file_path: str, original_filename: str) -> Tuple[Dict[str, A
                     "matched_apis": matched_apis,
                     "severity": corr.get("severity", "SUSPICIOUS")
                 })
-                findings.append(Finding(
-                    category="API Correlation",
-                    check_name=corr_name,
-                    status=corr.get("severity", "HIGH_RISK"),
-                    severity="HIGH",
-                    title=f"Correlated Capability: {corr_name}",
-                    explanation=(
-                        f"{corr.get('description')} "
-                        f"Matched APIs: {', '.join(matched_apis)}. "
-                        "Static import correlation demonstrates available capability, not confirmed execution."
-                    ),
-                    evidence={"capability": corr_name, "apis": matched_apis},
-                    points=corr.get("points", 25.0)
-                ))
+                # High-confidence capability requires structural weaponization (e.g. RWX memory section)
+                if corr_name == "Potential Process Injection Capability" and has_rwx:
+                    findings.append(Finding(
+                        category="API Correlation",
+                        check_name=corr_name,
+                        status="HIGH_RISK",
+                        severity="HIGH",
+                        title=f"Process Injection Capability with RWX Section",
+                        explanation=(
+                            f"{corr.get('description')} "
+                            f"Matched APIs: {', '.join(matched_apis)} combined with RWX section permissions. "
+                            "Demonstrates high-confidence memory allocation and injection capability."
+                        ),
+                        evidence={"capability": corr_name, "apis": matched_apis, "has_rwx": True},
+                        points=35.0
+                    ))
+                else:
+                    findings.append(Finding(
+                        category="API Correlation",
+                        check_name=corr_name,
+                        status="INFO",
+                        severity="INFO",
+                        title=f"Standard System Capability: {corr_name}",
+                        explanation=(
+                            f"{corr.get('description')} "
+                            f"Matched APIs: {', '.join(matched_apis)}. "
+                            "Common in legitimate system binaries and runtime frameworks without anomalous sections."
+                        ),
+                        evidence={"capability": corr_name, "apis": matched_apis, "has_rwx": False},
+                        points=0.0
+                    ))
 
         # 5. Export Table Analysis
         exports_data: List[str] = []

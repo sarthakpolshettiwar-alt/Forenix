@@ -289,31 +289,46 @@ def _inspect_zip_entries(
             result.findings.append(Finding(
                 category="Archive Analysis",
                 check_name="Executable Discovery",
-                status="SUSPICIOUS",
-                severity="MEDIUM",
-                title=f"Executable Discovered Inside Archive: {filename}",
+                status="HIGH_RISK" if ext in {'.exe', '.scr', '.com', '.pif', '.dll'} else "SUSPICIOUS",
+                severity="HIGH" if ext in {'.exe', '.scr', '.com', '.pif', '.dll'} else "MEDIUM",
+                title=f"Nested Executable Discovered Inside Archive: {filename}",
                 explanation=(
-                    f"Potentially executable binary file '{sanitized_rel_path}' ({info.file_size} bytes) "
-                    "was located inside the archive. Static analysis of executables requires further inspection."
+                    f"Executable binary payload '{sanitized_rel_path}' ({info.file_size} bytes) "
+                    "was located inside the archive. Archives delivering nested executables "
+                    "represent a high-risk delivery and evasion staging pattern."
                 ),
                 evidence={"path": full_display_path, "size": info.file_size, "extension": ext},
-                points=15.0
+                points=35.0 if ext in {'.exe', '.scr', '.com', '.pif'} else 20.0
             ))
         elif is_script:
             result.script_count += 1
-            result.findings.append(Finding(
-                category="Archive Analysis",
-                check_name="Script Discovery",
-                status="SUSPICIOUS",
-                severity="MEDIUM",
-                title=f"Script Discovered Inside Archive: {filename}",
-                explanation=(
-                    f"Executable script '{sanitized_rel_path}' ({ext}) discovered inside the archive. "
-                    "Scripts in archives are frequently utilized as staging payloads or downloaders."
-                ),
-                evidence={"path": full_display_path, "size": info.file_size, "extension": ext},
-                points=15.0
-            ))
+            # Dangerous staging extensions often abused as dropper payloads in archives
+            is_staging_script = ext in {'.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.bat', '.cmd'}
+            if is_staging_script:
+                result.findings.append(Finding(
+                    category="Archive Analysis",
+                    check_name="Script Discovery",
+                    status="SUSPICIOUS",
+                    severity="MEDIUM",
+                    title=f"Staging Script Discovered Inside Archive: {filename}",
+                    explanation=(
+                        f"Executable staging script '{sanitized_rel_path}' ({ext}) discovered inside the archive. "
+                        "Windows Script Host and batch files in archives are frequently utilized as dropper payloads."
+                    ),
+                    evidence={"path": full_display_path, "size": info.file_size, "extension": ext},
+                    points=15.0
+                ))
+            else:
+                result.findings.append(Finding(
+                    category="Archive Analysis",
+                    check_name="Script Discovery",
+                    status="INFO",
+                    severity="INFO",
+                    title=f"Source Script Present in Archive: {filename}",
+                    explanation=f"Text/source code script '{sanitized_rel_path}' ({ext}) identified inside archive.",
+                    evidence={"path": full_display_path, "size": info.file_size, "extension": ext},
+                    points=0.0
+                ))
         elif is_doc:
             result.document_count += 1
         elif is_img:

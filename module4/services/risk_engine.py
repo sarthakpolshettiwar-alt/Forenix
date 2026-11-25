@@ -1,15 +1,48 @@
 """
-Explainable Risk Engine & Evidence Correlator for Forenix Module 4.
-Calculates transparent heuristic risk scores (0-100), severity levels, and confidence ratings
-based solely on verifiable forensic evidence.
-CRITICAL MANDATE:
-- Risk scoring is HEURISTIC evidence correlation for triage.
-- It is NOT a scientifically calibrated malware probability.
-- Never display fake percentages or unsubstantiated certainty.
-- Duplicate evidence is clustered and capped to prevent inflation.
+Explainable Evidence-Tiered Risk Engine & Forensic Correlator for Forenix Module 4.
+Calculates transparent heuristic triage scores (0-100), severity levels, and confidence ratings
+based strictly on verifiable structural evidence, format awareness, and cross-analyzer corroboration.
+
+MANDATORY SPECIFICATION & FORMULA DOCUMENTATION:
+- Risk scoring is a "heuristic triage score, not a probability" of maliciousness.
+- Never display fake percentages, calibrated probabilities, or unsubstantiated certainty.
+- Duplicate evidence referencing the same underlying artifact is deduplicated into a single root cause;
+  secondary detections serve as corroborating signals that raise confidence rather than stacking additive points.
+- Whole-file Shannon entropy is strictly an unscored informational metric (0 points).
+- Keywords occurring exclusively in document page text, comments, or string tables are informational (0 points).
+
+MONOTONE SCORING FORMULA:
+Let:
+  - N_strong = number of distinct root causes with tier STRONG (structural weaponization).
+  - N_strong_corr = number of distinct STRONG root causes corroborated by >= 2 independent analyzers or threat intelligence.
+  - N_medium = number of distinct root causes with tier MEDIUM.
+  - N_weak = number of distinct root causes with tier WEAK.
+  - TI_malicious = True if authoritative Threat Intelligence returned a verified MALICIOUS verdict.
+
+Score and Severity Mapping:
+1. HIGH_RISK (70 - 100):
+   Strict Gate: Requires (N_strong_corr >= 1) OR (N_strong >= 1 AND TI_malicious).
+   Formula: Score = min(100, 70 + min(25, 10 * (N_strong - 1) + (5 if TI_malicious else 0) + min(5, 2 * N_medium)))
+
+2. SUSPICIOUS (40 - 69):
+   Strict Gate: Requires (N_strong >= 1) OR (N_medium >= 2).
+   Formula:
+     - If N_strong >= 1: Score = min(65, 50 + min(15, 5 * N_medium))
+       (Uncorroborated strong signal cannot exceed 65 without independent corroboration)
+     - Else (N_medium >= 2): Score = min(55, 40 + min(15, 5 * (N_medium - 2)))
+       (Medium signals cannot exceed 55)
+
+3. MODERATE (20 - 39):
+   Strict Gate: Requires N_medium == 1 (N_strong == 0).
+   Formula: Score = 25 (cannot exceed 35)
+
+4. LOW (0 - 19):
+   Strict Gate: N_strong == 0 AND N_medium == 0.
+   Formula: Score = min(10, 2 * N_weak)
+   (Informational / weak signals can never exceed 10)
 """
 
-from typing import List, Dict, Any, Optional, Set
+from typing import List, Dict, Any, Optional, Set, Tuple
 import math
 from datetime import datetime, timezone
 import logging
@@ -37,7 +70,9 @@ class RiskAssessment:
         summary: str,
         primary_reasons: Optional[List[str]] = None,
         correlated_evidence: Optional[List[Dict[str, Any]]] = None,
-        scoring_trail: Optional[List[Dict[str, Any]]] = None
+        scoring_trail: Optional[List[Dict[str, Any]]] = None,
+        why_this_score: Optional[List[Dict[str, Any]]] = None,
+        why_not_higher: Optional[List[Dict[str, Any]]] = None
     ):
         self.score: int = score
         self.severity: str = severity
@@ -47,6 +82,8 @@ class RiskAssessment:
         self.primary_reasons: List[str] = primary_reasons or []
         self.correlated_evidence: List[Dict[str, Any]] = correlated_evidence or []
         self.scoring_trail: List[Dict[str, Any]] = scoring_trail or []
+        self.why_this_score: List[Dict[str, Any]] = why_this_score or []
+        self.why_not_higher: List[Dict[str, Any]] = why_not_higher or []
         self.disclaimer: str = RISK_WEIGHTS_DISCLAIMER
 
     def to_dict(self) -> Dict[str, Any]:
@@ -59,6 +96,8 @@ class RiskAssessment:
             "primary_reasons": self.primary_reasons,
             "correlated_evidence": self.correlated_evidence,
             "scoring_trail": self.scoring_trail,
+            "why_this_score": self.why_this_score,
+            "why_not_higher": self.why_not_higher,
             "disclaimer": self.disclaimer
         }
 
@@ -66,7 +105,7 @@ class RiskAssessment:
 def _map_category_to_cap_key(category: str) -> str:
     """Normalizes finding category name to configuration cap key."""
     cat_upper = category.upper()
-    if "PE" in cat_upper:
+    if "PE" in cat_upper or "API" in cat_upper:
         return "PE"
     if "PDF" in cat_upper or "OFFICE" in cat_upper or "DOCUMENT" in cat_upper:
         return "DOCUMENT"
@@ -81,205 +120,400 @@ def _map_category_to_cap_key(category: str) -> str:
     return "FILE_STRUCTURE"
 
 
+def classify_finding_tier(f: Finding) -> str:
+    """
+    Classifies a finding into STRONG, MEDIUM, WEAK, or INFORMATIONAL.
+    - STRONG: Structural weaponization, auto-action chains, nested executables, download-and-execute.
+    - MEDIUM: Standalone action objects, suspicious command directives, staging scripts, persistence.
+    - WEAK: Low-confidence heuristics, non-standard attributes.
+    - INFORMATIONAL: Unscored metrics (whole-file entropy), text mentions, standard API imports.
+    """
+    if f.points <= 0.0 or f.status in ("INFO", "CLEAN") or f.severity == "INFO":
+        return "INFORMATIONAL"
+
+    cat = f.category.upper()
+    chk = f.check_name.upper()
+    title = f.title.upper()
+
+    # 1. STRONG (Structural Weaponization & High-Confidence Payloads)
+    if "PDF" in cat:
+        if "OPENACTION" in chk or "OPENACTION" in title:
+            if "CHAIN" in title or "JAVASCRIPT" in title or "LAUNCH" in title:
+                return "STRONG"
+        if "LAUNCH" in chk or "LAUNCH" in title:
+            if "HOST PROCESS" in title or "COMMAND" in title or "CALC" in title or f.points >= 30.0:
+                return "STRONG"
+        if "JAVASCRIPT" in chk or "JAVASCRIPT" in title:
+            if "ACTIVE" in title or "OBFUSCATED" in title or "EXECUTION OBJECT" in title or "ACTION OBJECT" in title or f.points >= 25.0:
+                return "STRONG"
+        if "EMBEDDED EXECUTABLE" in chk or "EMBEDDED EXECUTABLE" in title or f.points >= 30.0:
+            return "STRONG"
+
+    if "OFFICE" in cat:
+        if "AUTO-EXEC" in title or "AUTO-EXECUTION" in chk:
+            if f.points >= 25.0:
+                return "STRONG"
+
+    if "ARCHIVE" in cat:
+        if "PATH TRAVERSAL" in chk or "TRAVERSAL" in title or "ZIP-SLIP" in title:
+            return "STRONG"
+        if "EXECUTABLE DISCOVERY" in chk and f.points >= 30.0:
+            return "STRONG"
+
+    if "PE" in cat or "API CORRELATION" in cat:
+        if "PROCESS INJECTION" in title and "RWX" in title:
+            return "STRONG"
+        if f.evidence and f.evidence.get("has_rwx") is True:
+            return "STRONG"
+
+    if "IOC" in cat:
+        if "DOWNLOAD-AND-EXECUTE" in title:
+            return "STRONG"
+        if "ACTIVE MALWARE" in title:
+            return "STRONG"
+
+    if "YARA" in cat:
+        if "SIMULATED TEST SIGNATURE" in title or "TEST_SIG" in title:
+            return "STRONG"
+        if "EMBEDDED PORTABLE EXECUTABLE" in title or "EMBEDDED_EXECUTABLE" in title:
+            return "STRONG"
+        if ("PROCESS_INJECTION" in title or "PROCESS INJECTION" in title or "PROCESS INJECTION" in chk) and f.points >= 25.0:
+            return "STRONG"
+        if "PDF LAUNCH" in title or "LAUNCH_ACTION" in title:
+            return "STRONG"
+        if "OFFICE AUTO" in title or "AUTO_RUN_MACRO" in title:
+            return "STRONG"
+
+    if "THREAT" in cat:
+        if "MALICIOUS" in f.status or "MALICIOUS" in title:
+            return "STRONG"
+
+    # 2. MEDIUM (Uncorroborated / Single Heuristic Signals)
+    if f.points >= 15.0 or f.status in ("HIGH_RISK", "SUSPICIOUS") or f.severity in ("HIGH", "MEDIUM"):
+        return "MEDIUM"
+
+    # 3. WEAK
+    if f.points > 0.0:
+        return "WEAK"
+
+    return "INFORMATIONAL"
+
+
+def map_root_cause(f: Finding) -> str:
+    """
+    Normalizes a finding into a single root-cause identifier to prevent double-counting
+    across multiple analyzers inspecting the same underlying feature.
+    """
+    cat = f.category.upper()
+    chk = f.check_name.upper()
+    title = f.title.upper()
+
+    # PDF Script / Action Execution
+    if "JAVASCRIPT" in chk or "JAVASCRIPT" in title or "JS DETECTION" in title:
+        return "pdf_embedded_javascript"
+
+    if ("PDF" in cat and "OPENACTION" in chk) or ("OPENACTION" in title):
+        return "pdf_auto_openaction"
+
+    if ("PDF" in cat and "LAUNCH" in chk) or ("YARA" in cat and "LAUNCH" in title) or ("PDF" in title and "LAUNCH" in title):
+        return "pdf_host_launch_action"
+
+    if "EMBEDDED EXECUTABLE" in title or "EMBEDDED EXECUTABLE" in chk:
+        return "embedded_executable_payload"
+
+    # Office Macro Execution
+    if ("OFFICE" in cat and ("MACRO" in chk or "OLE" in chk)) or ("YARA" in cat and "OFFICE" in chk):
+        return "office_macro_execution"
+
+    # Archive Traversal / Nested Payload
+    if "ARCHIVE" in cat:
+        if "TRAVERSAL" in chk or "TRAVERSAL" in title:
+            return "archive_path_traversal"
+        if "EXECUTABLE" in chk or "EXECUTABLE" in title or "SCRIPT" in chk or "SCRIPT" in title:
+            return "archive_embedded_payload"
+        return "archive_structure_anomaly"
+
+    # Process Memory Injection
+    if "PROCESS INJECTION" in title or "PROCESS INJECTION" in chk:
+        return "pe_process_injection"
+
+    # PowerShell / Command Execution
+    if "YARA" in cat and "POWERSHELL" in title:
+        return "yara_powershell_signature"
+    if "POWERSHELL" in title or "POWERSHELL" in chk:
+        return "powershell_execution"
+    if "COMMAND" in title or "COMMAND" in chk:
+        return "command_shell_execution"
+
+    # Registry Persistence
+    if "REGISTRY" in chk or "PERSISTENCE" in title:
+        return "registry_persistence"
+
+    # File Extension Spoofing
+    if "EXTENSION" in chk or "MISMATCH" in title:
+        return "file_extension_mismatch"
+
+    # Threat Intelligence
+    if "THREAT" in cat:
+        return "threat_intelligence_reputation"
+
+    return f"{f.category}::{f.check_name}"
+
+
 def evaluate_risk(
     findings: List[Finding],
     iocs_data: Optional[Dict[str, Any]] = None,
     ti_data: Optional[Dict[str, Any]] = None
 ) -> RiskAssessment:
     """
-    Evaluates static findings, extracted IOCs, and Threat Intelligence enrichment
-    to derive an explainable, auditable risk assessment.
-    Prevents duplicate evidence inflation and generates evidence-driven primary reasons.
+    Evaluates forensic findings, IOCs, and Threat Intelligence enrichment
+    using the evidence-tiered, monotone scoring formula.
+    Deduplicates findings by root cause and enforces cross-analyzer corroboration.
     """
     timestamp = datetime.now(timezone.utc).isoformat()
     raw_breakdown: List[Dict[str, Any]] = []
     scoring_trail: List[Dict[str, Any]] = []
 
-    # 1. Anti-Inflation: Cluster and Deduplicate Related PE API Findings
-    # If a correlated capability (e.g. Process Injection) fired, cap individual API points
-    has_pe_process_injection = any(
-        f.category == "PE Analysis" and "Process Injection" in f.title
-        for f in findings
-    )
-    api_points_accumulated = 0.0
-    api_cluster_cap = HEURISTIC_WEIGHTS.get("pe_api_cluster_cap", 25.0)
+    # 1. Group Findings by Root Cause (One Root Cause, One Finding)
+    root_cause_groups: Dict[str, List[Finding]] = {}
+    ignored_findings: List[Finding] = []
 
-    # Track points per category to enforce category caps
+    for f in findings:
+        tier = classify_finding_tier(f)
+        if tier == "INFORMATIONAL" or f.points <= 0.0:
+            ignored_findings.append(f)
+            continue
+        rc_id = map_root_cause(f)
+        root_cause_groups.setdefault(rc_id, []).append(f)
+
+    # 2. Process Each Root Cause Group: Pick Primary Finding and Corroborators
+    tier_priority = {"STRONG": 3, "MEDIUM": 2, "WEAK": 1, "INFORMATIONAL": 0}
+    root_causes: Dict[str, Dict[str, Any]] = {}
     category_totals: Dict[str, float] = {}
 
-    for finding in findings:
-        pts = finding.points
-        if pts <= 0.0 or math.isnan(pts):
-            continue
+    for rc_id, group in root_cause_groups.items():
+        # Sort by tier priority descending, then by raw points descending
+        sorted_group = sorted(
+            group,
+            key=lambda x: (tier_priority.get(classify_finding_tier(x), 0), x.points),
+            reverse=True
+        )
+        primary = sorted_group[0]
+        corroborating = sorted_group[1:]
 
-        cap_key = _map_category_to_cap_key(finding.category)
-        rule_name = f"{finding.category}::{finding.check_name}"
-
-        # Anti-inflation logic for PE Suspicious APIs vs Process Injection Capability
-        if finding.category == "PE Analysis" and "Suspicious API" in finding.check_name:
-            if has_pe_process_injection:
-                # Diminish individual API weight when high-level capability is already counted
-                pts = min(pts, 2.0)
-            if api_points_accumulated + pts > api_cluster_cap:
-                pts = max(0.0, api_cluster_cap - api_points_accumulated)
-            api_points_accumulated += pts
-
-        if pts <= 0.0:
-            continue
-
-        # Check category cap
-        current_cat_total = category_totals.get(cap_key, 0.0)
+        primary_tier = classify_finding_tier(primary)
+        cap_key = _map_category_to_cap_key(primary.category)
         max_cat_cap = CATEGORY_CAPS.get(cap_key, 50.0)
-        allowed_pts = min(pts, max(0.0, max_cat_cap - current_cat_total))
+        current_cat_total = category_totals.get(cap_key, 0.0)
+
+        # Award points of the primary finding only (preventing additive inflation)
+        allowed_pts = min(primary.points, max(0.0, max_cat_cap - current_cat_total))
         category_totals[cap_key] = current_cat_total + allowed_pts
+
+        # Determine independent analyzer corroboration
+        distinct_categories = {f.category for f in group}
+        is_corroborated = (len(distinct_categories) >= 2)
+
+        root_causes[rc_id] = {
+            "tier": primary_tier,
+            "primary_finding": primary,
+            "corroborating_findings": corroborating,
+            "points_allowed": allowed_pts,
+            "is_corroborated": is_corroborated,
+            "categories": distinct_categories
+        }
 
         if allowed_pts > 0:
             item = {
-                "category": finding.category,
-                "check": finding.check_name,
-                "title": finding.title,
+                "category": primary.category,
+                "check": primary.check_name,
+                "title": primary.title,
                 "points": round(allowed_pts, 1),
-                "severity": finding.severity,
-                "reason": finding.explanation
+                "severity": primary.severity,
+                "reason": primary.explanation,
+                "root_cause": rc_id,
+                "tier": primary_tier,
+                "corroborated": is_corroborated,
+                "corroborating_count": len(corroborating)
             }
             raw_breakdown.append(item)
             scoring_trail.append({
-                "source": finding.category,
-                "finding": finding.title,
+                "source": primary.category,
+                "finding": primary.title,
                 "points": round(allowed_pts, 1),
-                "rule": rule_name,
-                "reason": finding.explanation,
+                "rule": f"{primary.category}::{primary.check_name}",
+                "tier": primary_tier,
+                "corroborated": is_corroborated,
                 "timestamp": timestamp
             })
 
-    # 2. Correlate Cross-Analyzer Signals
+    # 3. Check Threat Intelligence Consensus & Corroboration
+    ti_verdict = ""
+    ti_conflict = False
+    if isinstance(ti_data, dict):
+        ti_verdict = ti_data.get("verdict", "")
+        ti_conflict = ti_data.get("conflict_detected", False)
+
+    ti_malicious = (ti_verdict == "MALICIOUS" and not ti_conflict)
+
+    # 4. Count Root Causes by Tier
+    strong_root_causes = [rc for rc, data in root_causes.items() if data["tier"] == "STRONG"]
+    corroborated_strong = [rc for rc in strong_root_causes if root_causes[rc]["is_corroborated"]]
+    medium_root_causes = [rc for rc, data in root_causes.items() if data["tier"] == "MEDIUM"]
+    weak_root_causes = [rc for rc, data in root_causes.items() if data["tier"] == "WEAK"]
+
+    n_strong = len(strong_root_causes)
+    n_strong_corr = len(corroborated_strong)
+    n_medium = len(medium_root_causes)
+    n_weak = len(weak_root_causes)
+
+    # 5. Apply the Pre-Registered Monotone Scoring Formula
+    # HIGH_RISK (>= 70): strictly requires >= 1 STRONG finding corroborated by 2nd analyzer or TI
+    if (n_strong_corr >= 1) or (n_strong >= 1 and ti_malicious):
+        base_score = 70
+        bonus = min(25, 10 * (n_strong - 1) + (5 if ti_malicious else 0) + min(5, 2 * n_medium))
+        final_score = base_score + bonus
+        severity = "HIGH_RISK"
+        summary = (
+            f"High Risk ({final_score}/100): High-confidence structural weaponization confirmed "
+            "and corroborated by independent forensic analyzers or authoritative threat intelligence."
+        )
+    # SUSPICIOUS (40 - 69): requires 1 uncorroborated STRONG or >= 2 MEDIUM from different root causes
+    elif n_strong >= 1:
+        base_score = 50
+        bonus = min(15, 5 * n_medium)
+        final_score = min(65, base_score + bonus)  # Capped at 65: cannot reach HIGH without corroboration
+        severity = "SUSPICIOUS"
+        summary = (
+            f"Suspicious ({final_score}/100): Structural weaponization indicator discovered "
+            "without independent cross-analyzer corroboration; requires manual analyst triage."
+        )
+    elif n_medium >= 2:
+        base_score = 40
+        bonus = min(15, 5 * (n_medium - 2))
+        final_score = min(55, base_score + bonus)  # Capped at 55: cannot reach HIGH
+        severity = "SUSPICIOUS"
+        summary = (
+            f"Suspicious ({final_score}/100): Multiple independent intermediate heuristics "
+            f"({n_medium} distinct root causes) observed across file structure or payload indicators."
+        )
+    # MODERATE (20 - 39): requires 1 MEDIUM root cause
+    elif n_medium == 1:
+        final_score = 25  # Capped strictly at 35
+        severity = "MODERATE"
+        summary = (
+            f"Moderate Risk ({final_score}/100): Single intermediate heuristic observed "
+            "without supporting weaponization patterns or execution chains."
+        )
+    # LOW (0 - 19): only weak signals or clean
+    else:
+        final_score = min(10, 2 * n_weak)  # Capped strictly at 10
+        severity = "LOW"
+        if final_score > 0:
+            summary = (
+                f"Low Risk ({final_score}/100): Standard static inspection completed with minor "
+                "informational observations below actionable defensive thresholds."
+            )
+        else:
+            summary = (
+                f"Low Risk (0/100): Standard static inspection completed without triggering "
+                "defensive thresholds, weaponization patterns, or anomalous structural flags."
+            )
+
+    # 6. Build Cross-Analyzer Correlated Evidence Summaries
     correlated_evidence: List[Dict[str, Any]] = []
-    finding_titles = {f.title.lower() for f in findings}
+    for rc_id, data in root_causes.items():
+        if data["is_corroborated"]:
+            cats = sorted(list(data["categories"]))
+            correlated_evidence.append({
+                "correlation": f"Corroborated Artifact: {data['primary_finding'].title}",
+                "explanation": f"Structural indicator corroborated independently across: {', '.join(cats)}.",
+                "confidence_boost": True
+            })
 
-    # Macro + Script / PowerShell correlation
-    has_macro = any("vba" in t or "macro" in t for t in finding_titles)
-    has_ps = any("powershell" in t or "command" in t for t in finding_titles)
-    if has_macro and has_ps:
+    if ti_malicious:
         correlated_evidence.append({
-            "correlation": "Office Macro & PowerShell Invocation",
-            "explanation": "Document contains both macro routines and command/PowerShell invocation directives.",
-            "confidence_boost": True
-        })
-
-    # PE RWX + High Entropy + Injection
-    has_rwx = any("rwx" in t for t in finding_titles)
-    has_entropy = any("high entropy" in t for t in finding_titles)
-    if has_rwx and has_entropy:
-        correlated_evidence.append({
-            "correlation": "Executable Memory & High Entropy Packing",
-            "explanation": "Binary combines high entropy sections with readable-writable-executable (RWX) permissions, indicating probable runtime unpacking.",
-            "confidence_boost": True
-        })
-
-    # PDF Launch + JS
-    has_pdf_js = any("javascript" in t for t in finding_titles)
-    has_pdf_launch = any("launch" in t for t in finding_titles)
-    has_pdf_open = any("openaction" in t for t in finding_titles)
-    if has_pdf_js and has_pdf_launch:
-        correlated_evidence.append({
-            "correlation": "Active PDF Exploitation Sequence",
-            "explanation": "PDF combines embedded JavaScript execution with a host launch action directive.",
-            "confidence_boost": True
-        })
-    if has_pdf_open and (has_pdf_js or has_pdf_launch):
-        correlated_evidence.append({
-            "correlation": "PDF Auto-Execution Sequence",
-            "explanation": "Document defines an automatic OpenAction directive paired with dynamic script execution or process launching.",
-            "confidence_boost": True
-        })
-
-    # Document Dynamic Actions + YARA match correlation
-    has_yara_threat = any(f.category == "YARA" and f.points > 0 for f in findings)
-    if (has_pdf_js or has_pdf_launch or has_macro) and has_yara_threat:
-        correlated_evidence.append({
-            "correlation": "Document Exploit & Signature Match",
-            "explanation": "Document dynamic actions correlate with configured YARA threat signatures.",
-            "confidence_boost": True
-        })
-
-    # Multi-provider Threat Intelligence Corroboration
-    ti_verdict = ti_data.get("verdict", "") if isinstance(ti_data, dict) else ""
-    ti_conflict = ti_data.get("conflict_detected", False) if isinstance(ti_data, dict) else False
-    if ti_verdict == "MALICIOUS" and not ti_conflict:
-        correlated_evidence.append({
-            "correlation": "External Threat Intelligence Consensus",
-            "explanation": "Independent threat intelligence corroborates local static indicators.",
+            "correlation": "Threat Intelligence Corroboration",
+            "explanation": "External threat intelligence independently verifies malicious reputation.",
             "confidence_boost": True
         })
     elif ti_conflict:
         correlated_evidence.append({
             "correlation": "Conflicting Threat Intelligence",
-            "explanation": "Threat intelligence providers returned differing assessments (mixed clean and malicious).",
+            "explanation": "Threat intelligence providers returned differing assessments.",
             "confidence_boost": False
         })
 
-    # 3. Sum and Clamp Total Score (0 - 100)
-    total_raw_points = sum(item["points"] for item in raw_breakdown)
-    # Ensure safe rounding and clamping
-    if math.isnan(total_raw_points):
-        total_raw_points = 0.0
-    final_score = int(min(100, max(0, round(total_raw_points))))
-
-    # 4. Map Severity Bands (Configurable)
-    high_threshold = SEVERITY_THRESHOLDS.get("HIGH_RISK", 75)
-    susp_threshold = SEVERITY_THRESHOLDS.get("SUSPICIOUS", 50)
-    mod_threshold = SEVERITY_THRESHOLDS.get("MODERATE", 20)
-
-    if final_score >= high_threshold:
-        severity = "HIGH_RISK"
-        summary = (
-            f"High Risk ({final_score}/100): High-confidence malicious patterns, critical weaponization "
-            "indicators, or corroborated threat intelligence were verified."
-        )
-    elif final_score >= susp_threshold:
-        severity = "SUSPICIOUS"
-        summary = (
-            f"Suspicious ({final_score}/100): Elevated structural anomalies, embedded script execution, "
-            "or active document action handlers were discovered requiring analyst triage."
-        )
-    elif final_score >= mod_threshold:
-        severity = "MODERATE"
-        summary = (
-            f"Moderate Risk ({final_score}/100): Minor structural anomalies or non-standard configurations "
-            "were observed without definitive indicators of malicious capability."
-        )
-    else:
-        severity = "LOW"
-        summary = (
-            f"Low Risk ({final_score}/100): Standard static inspection completed without triggering "
-            "defensive thresholds or anomalous structural flags."
-        )
-
-    # 5. Calculate Separate Confidence Metric (LOW, MEDIUM, HIGH)
-    # Based on evidence diversity, corroboration, parser certainty, and conflicting intelligence
-    distinct_categories = {f.category for f in findings if f.points > 0}
-    evidence_count = len(raw_breakdown)
-    has_boost = any(c.get("confidence_boost") for c in correlated_evidence)
-
+    # 7. Confidence Metric (LOW, MEDIUM, HIGH)
     if ti_conflict:
-        # Conflict directly tempers certainty
         confidence = "MEDIUM"
-    elif (evidence_count >= 3 and len(distinct_categories) >= 2) or (has_boost and evidence_count >= 2):
+    elif severity == "HIGH_RISK":
         confidence = "HIGH"
-    elif evidence_count >= 1:
+    elif severity == "SUSPICIOUS":
+        confidence = "HIGH" if (n_strong >= 1 or n_medium >= 3) else "MEDIUM"
+    elif severity == "MODERATE":
         confidence = "MEDIUM"
     else:
-        confidence = "LOW"
+        confidence = "HIGH" if len(findings) > 0 else "LOW"
 
-    # 6. Generate Dynamic, Evidence-Driven Primary Reasons (Never Hardcoded)
+    # 8. Dynamic Primary Reasons
     primary_reasons: List[str] = []
-    # Sort contributing evidence by points descending
-    sorted_contributions = sorted(raw_breakdown, key=lambda x: x["points"], reverse=True)
-    for c in sorted_contributions[:5]:
-        primary_reasons.append(f"{c['title']} ({c['category']}) contributed +{c['points']} points.")
-
+    for item in sorted(raw_breakdown, key=lambda x: x["points"], reverse=True)[:5]:
+        corr_note = " [Corroborated]" if item.get("corroborated") else ""
+        primary_reasons.append(
+            f"[{item['tier']}]{corr_note} {item['title']} (+{item['points']} pts)"
+        )
     if not primary_reasons:
         primary_reasons.append("No defensive rules or suspicious structural thresholds were triggered.")
+
+    # 9. Build Explainability Sections: "Why this score" and "Why not higher"
+    why_this_score: List[Dict[str, Any]] = []
+    for rc_id, data in root_causes.items():
+        if data["points_allowed"] > 0:
+            primary_f = data["primary_finding"]
+            loc = (
+                primary_f.evidence.get("location")
+                or primary_f.evidence.get("path")
+                or primary_f.evidence.get("section")
+                or primary_f.category
+            )
+            why_this_score.append({
+                "root_cause": rc_id,
+                "tier": data["tier"],
+                "check_name": primary_f.check_name,
+                "title": primary_f.title,
+                "points": round(data["points_allowed"], 1),
+                "evidence_location": str(loc),
+                "is_corroborated": data["is_corroborated"],
+                "corroborating_analyzers": sorted(list(data["categories"] - {primary_f.category}))
+            })
+
+    why_not_higher: List[Dict[str, Any]] = []
+    # Add deduplicated signals that did not add extra points
+    for rc_id, data in root_causes.items():
+        if data["corroborating_findings"]:
+            for corr_f in data["corroborating_findings"]:
+                why_not_higher.append({
+                    "signal": corr_f.title,
+                    "category": corr_f.category,
+                    "reason": f"Deduplicated under root cause '{rc_id}'; raised corroboration confidence instead of stacking additive points."
+                })
+
+    # Add ignored / informational signals
+    for f in ignored_findings:
+        if f.check_name == "Shannon Entropy Measurement":
+            reason = "Whole-file Shannon entropy is strictly an unscored informational metric; never contributes risk points."
+        elif "Page Text" in str(f.evidence.get("location", "")) or "Informational" in f.title:
+            reason = "Keywords located solely in passive document text/prose without structural execution triggers are strictly informational."
+        elif f.category == "PE Analysis" and ("Entropy" in f.title or "API Import" in f.title or "Standard System" in f.title):
+            reason = "Neutral informational metric or standard runtime import; non-weaponized without anomalous RWX section permissions."
+        else:
+            reason = "Informational forensic observation below actionable defensive threshold."
+        why_not_higher.append({
+            "signal": f.title,
+            "category": f.category,
+            "reason": reason
+        })
 
     return RiskAssessment(
         score=final_score,
@@ -289,7 +523,9 @@ def evaluate_risk(
         summary=summary,
         primary_reasons=primary_reasons,
         correlated_evidence=correlated_evidence,
-        scoring_trail=scoring_trail
+        scoring_trail=scoring_trail,
+        why_this_score=why_this_score,
+        why_not_higher=why_not_higher
     )
 
 

@@ -301,16 +301,8 @@ def extract_pdf_decompressed_streams(file_path: str) -> Optional[bytes]:
         doc = pymupdf.open(file_path)
         parts: List[bytes] = []
 
-        # 1. Extracted page text
-        for p_idx in range(min(doc.page_count, 100)):
-            try:
-                t = doc[p_idx].get_text()
-                if t:
-                    parts.append(t.encode("utf-8", errors="ignore"))
-            except Exception:
-                pass
-
-        # 2. Object definitions and decompressed stream content
+        # Only inspect object definitions, action dictionaries, and decompressed streams.
+        # Rendered page text is strictly excluded from YARA scoring to prevent false positives from prose.
         for x in range(1, min(doc.xref_length(), 2000)):
             try:
                 obj_text = doc.xref_object(x)
@@ -516,23 +508,58 @@ def scan_file_with_yara(
     # Generate findings for matches
     if matches:
         for m in matches:
-            findings.append(Finding(
-                category="YARA",
-                check_name=m["category"],
-                status="HIGH_RISK" if m["severity"] == "HIGH" else "SUSPICIOUS",
-                severity="HIGH" if m["severity"] == "HIGH" else "MEDIUM",
-                title=f"YARA Match: {m['rule_name']}",
-                explanation=(
-                    f"{m['description']} "
-                    "(Configured pattern matched; does not establish runtime malice)."
-                ),
-                evidence={
-                    "rule_id": m["rule_id"],
-                    "category": m["category"],
-                    "matched_strings": m["matched_strings"]
-                },
-                points=m["points"]
-            ))
+            r_id = m.get("rule_id", "")
+            is_dll_export_match = (r_id == "FORENIX_PROCESS_INJECTION_STRINGS" and file_path.lower().endswith(".dll"))
+            is_source_ps_match = (r_id == "FORENIX_SUSPICIOUS_POWERSHELL" and file_path.lower().endswith((".py", ".txt", ".md", ".json", ".log")))
+
+            if is_dll_export_match:
+                findings.append(Finding(
+                    category="YARA",
+                    check_name=m["category"],
+                    status="INFO",
+                    severity="INFO",
+                    title=f"YARA Match: {m['rule_name']} (System DLL Export)",
+                    explanation="Process management APIs identified in system library export table. Neutral telemetry.",
+                    evidence={
+                        "rule_id": m["rule_id"],
+                        "category": m["category"],
+                        "matched_strings": m["matched_strings"]
+                    },
+                    points=0.0
+                ))
+            elif is_source_ps_match:
+                findings.append(Finding(
+                    category="YARA",
+                    check_name=m["category"],
+                    status="INFO",
+                    severity="INFO",
+                    title=f"YARA Match: {m['rule_name']} (Source Code Reference)",
+                    explanation="Script command keywords referenced inside source code string table or documentation. Excluded from scoring.",
+                    evidence={
+                        "rule_id": m["rule_id"],
+                        "category": m["category"],
+                        "matched_strings": m["matched_strings"]
+                    },
+                    points=0.0
+                ))
+            else:
+                findings.append(Finding(
+                    category="YARA",
+                    check_name=m["category"],
+                    status="HIGH_RISK" if m["severity"] == "HIGH" else "SUSPICIOUS",
+                    severity="HIGH" if m["severity"] == "HIGH" else "MEDIUM",
+                    title=f"YARA Match: {m['rule_name']}",
+                    explanation=(
+                        f"{m['description']} "
+                        "(Configured pattern matched; does not establish runtime malice)."
+                    ),
+                    evidence={
+                        "rule_id": m["rule_id"],
+                        "category": m["category"],
+                        "matched_strings": m["matched_strings"]
+                    },
+                    points=m["points"]
+                ))
     else:
         findings.append(Finding(
             category="YARA",

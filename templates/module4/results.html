@@ -253,6 +253,53 @@
     </div>
     {% endif %}
 
+    <!-- Why This Score Section -->
+    {% if risk.why_this_score %}
+    <div class="mb-6 bg-blue-50/40 border border-blue-100 rounded-xl p-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-blue-900 mb-2 flex items-center gap-1.5">
+            <i data-feather="check-square" class="w-3.5 h-3.5 text-blue-600"></i> Why This Score (Contributing Root Causes)
+        </h4>
+        <div class="space-y-2 text-xs">
+            {% for item in risk.why_this_score %}
+            <div class="p-2.5 bg-white rounded-lg border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <span class="font-bold text-gray-900">[{{ item.tier }}] {{ item.title }}</span>
+                    <span class="text-gray-500 block text-[11px]">Root Cause: <code class="font-mono text-blue-700">{{ item.root_cause }}</code> &bull; Location: {{ item.evidence_location }}</span>
+                    {% if item.is_corroborated %}
+                    <span class="inline-flex items-center gap-1 text-[10px] text-green-700 bg-green-50 px-2 py-0.5 rounded font-semibold mt-1">
+                        Corroborated by independent analyzer(s)
+                    </span>
+                    {% endif %}
+                </div>
+                <div class="font-mono font-bold text-red-600 text-sm whitespace-nowrap">
+                    +{{ item.points }} pts
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Why Not Higher Section -->
+    {% if risk.why_not_higher %}
+    <div class="mb-6 bg-gray-50 border border-gray-200 rounded-xl p-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-600 mb-2 flex items-center gap-1.5">
+            <i data-feather="slash" class="w-3.5 h-3.5 text-gray-500"></i> Why Not Higher (Ignored & Unscored Signals)
+        </h4>
+        <div class="space-y-1.5 text-xs">
+            {% for item in risk.why_not_higher[:10] %}
+            <div class="p-2 bg-white rounded-lg border border-gray-100 flex items-start justify-between gap-2">
+                <div>
+                    <span class="font-semibold text-gray-800">{{ item.signal }}</span>
+                    <span class="text-gray-500 block text-[11px]">{{ item.reason }}</span>
+                </div>
+                <span class="text-[10px] font-mono text-gray-400 font-bold whitespace-nowrap uppercase">0 pts</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Forensic Disclaimer -->
     <p class="text-[11px] text-gray-400 italic mt-3">
         * {{ risk.disclaimer or "Risk weights are heuristic and intended for explainable triage, not a calibrated probability of maliciousness." }}

@@ -14,8 +14,8 @@ rule FORENIX_SUSPICIOUS_POWERSHELL {
     strings:
         $ps1 = "powershell" nocase
         $enc1 = "-encodedcommand" nocase
-        $enc2 = "-enc " nocase
-        $enc3 = "-e " nocase
+        $enc2 = " -enc " nocase
+        $enc3 = " -e " nocase
         $nop1 = "-noprofile" nocase
         $hid1 = "-windowstyle hidden" nocase
         $byp1 = "-executionpolicy bypass" nocase

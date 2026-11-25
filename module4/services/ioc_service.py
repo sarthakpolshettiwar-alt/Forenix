@@ -7,6 +7,7 @@ CRITICAL SAFETY:
 - NEVER contacts extracted email addresses.
 """
 
+import os
 import re
 import ipaddress
 import logging
@@ -382,10 +383,10 @@ class IOCService:
             if isinstance(snip, str) and snip:
                 self._extract_from_text_block(snip, source="PDF JavaScript")
 
-        # Extracted page text (passive extraction)
+        # Extracted page text (passive extraction, strictly informational provenance)
         for p_txt in pdf_data.get("extracted_text", []):
             if isinstance(p_txt, str) and p_txt:
-                self._extract_from_text_block(p_txt, source="PDF Page Text")
+                self._extract_from_text_block(p_txt, source="PDF Page Text", location="Page Text (Informational)")
 
         # Decompressed stream samples
         for s_sample in pdf_data.get("stream_samples", []):
@@ -489,12 +490,19 @@ class IOCService:
             logger.warning("Could not read raw bytes for IOC scan: %s", exc)
             return
 
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext in {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff', '.ico'}:
+            return  # Media image files are binary assets, not executable command containers
+
+        is_text_or_code = ext in {'.py', '.txt', '.md', '.log', '.csv', '.json', '.xml', '.yaml', '.yml', '.c', '.cpp', '.h', '.java'}
+        loc = "Source Code / Text Document (Informational)" if is_text_or_code else None
+
         # 1. ASCII strings
         ascii_matches = re.findall(b'[\x20-\x7e]{6,}', data)
         for b_str in ascii_matches[:1000]:
             try:
                 s = b_str.decode("ascii", errors="ignore")
-                self._extract_from_text_block(s, source=source)
+                self._extract_from_text_block(s, source=source, location=loc)
             except Exception:
                 pass
 
@@ -503,7 +511,7 @@ class IOCService:
         for b_str in utf16_matches[:1000]:
             try:
                 s = b_str.decode("utf-16le", errors="ignore")
-                self._extract_from_text_block(s, source=f"{source} (UTF-16)")
+                self._extract_from_text_block(s, source=f"{source} (UTF-16)", location=loc)
             except Exception:
                 pass
 
@@ -626,7 +634,11 @@ class IOCService:
         }
 
     def generate_findings(self) -> List[Finding]:
-        """Emits normalized Finding objects for actionable high-risk indicators."""
+        """
+        Emits normalized Finding objects for actionable indicators.
+        Text-only keyword matches (in page text, documentation, or string tables)
+        are categorized as strictly INFORMATIONAL with 0.0 points.
+        """
         findings: List[Finding] = []
         results = self.get_results()
         indicators = results["indicators"]
@@ -636,42 +648,154 @@ class IOCService:
         reg_iocs = [i for i in indicators if i["type"] == "REGISTRY_PATH"]
         url_iocs = [i for i in indicators if i["type"] == "URL"]
 
-        if ps_iocs:
+        # Helper to check if an indicator originates ONLY from page text / document prose / source code
+        def is_prose_only(ioc_item: Dict[str, Any]) -> bool:
+            locations = ioc_item.get("locations", [])
+            if not locations:
+                return False
+            loc_strings = []
+            for l in locations:
+                if isinstance(l, dict):
+                    loc_strings.append(str(l.get("location", "")))
+                else:
+                    loc_strings.append(str(l))
+            return any("Page Text" in s or "Informational" in s or "Prose" in s or "Source Code" in s for s in loc_strings)
+
+        # Helper to check for download-and-execute primitives in decoded command
+        def is_download_and_execute(cmd_str: str) -> bool:
+            m = re.search(r'(?:-enc|-encodedcommand|-e)\s+([A-Za-z0-9+/=]{10,})', cmd_str, re.IGNORECASE)
+            if m:
+                b64_str = m.group(1)
+                try:
+                    import base64
+                    decoded = base64.b64decode(b64_str)
+                    try:
+                        decoded_text = decoded.decode('utf-16le')
+                    except Exception:
+                        decoded_text = decoded.decode('utf-8', errors='ignore')
+                    danger_tokens = [
+                        'downloadstring', 'downloadfile', 'invoke-webrequest', 'iwr', 'iex',
+                        'invoke-expression', 'webclient', 'start-process', 'curl', 'wget', 'bitsadmin', 'net.webclient'
+                    ]
+                    if any(tok in decoded_text.lower() for tok in danger_tokens):
+                        return True
+                except Exception:
+                    pass
+            # Raw string check: must contain BOTH execution directive and download/webclient directive
+            cmd_lower = cmd_str.lower()
+            has_dl = any(tok in cmd_lower for tok in ['downloadstring', 'downloadfile', 'invoke-webrequest', 'webclient', 'net.webclient', 'bitstransfer', 'curl', 'wget'])
+            has_exec = any(tok in cmd_lower for tok in ['iex', 'invoke-expression', 'powershell', '-enc', 'start-process'])
+            return has_dl and has_exec
+
+        # 1. PowerShell Indicators
+        actionable_ps = [i for i in ps_iocs if not is_prose_only(i)]
+        prose_ps = [i for i in ps_iocs if is_prose_only(i)]
+
+        if actionable_ps:
+            # Check if any actionable invocation contains download-and-execute
+            has_dl_exec = any(is_download_and_execute(i["value"]) for i in actionable_ps)
+            has_encoded = any(re.search(r'(?:-enc|-encodedcommand|-e)\s', i["value"], re.IGNORECASE) for i in actionable_ps)
+
+            if has_dl_exec:
+                findings.append(Finding(
+                    category="IOC Intelligence",
+                    check_name="Suspicious PowerShell Indicator",
+                    status="HIGH_RISK",
+                    severity="HIGH",
+                    title=f"Encoded Download-and-Execute PowerShell Command Detected ({len(actionable_ps)})",
+                    explanation="PowerShell invocation decodes to active network retrieval or dynamic execution primitives.",
+                    evidence={"indicators": [i["value"] for i in actionable_ps[:5]]},
+                    points=35.0
+                ))
+            elif has_encoded:
+                findings.append(Finding(
+                    category="IOC Intelligence",
+                    check_name="Suspicious PowerShell Indicator",
+                    status="SUSPICIOUS",
+                    severity="MEDIUM",
+                    title=f"Encoded PowerShell Execution Directive ({len(actionable_ps)})",
+                    explanation="Script contains encoded command flags (-enc / -encodedcommand) requiring static inspection.",
+                    evidence={"indicators": [i["value"] for i in actionable_ps[:5]]},
+                    points=15.0
+                ))
+            else:
+                findings.append(Finding(
+                    category="IOC Intelligence",
+                    check_name="Suspicious PowerShell Indicator",
+                    status="INFO",
+                    severity="LOW",
+                    title=f"PowerShell Execution Reference ({len(actionable_ps)})",
+                    explanation="Standard PowerShell command reference identified in executable or script.",
+                    evidence={"indicators": [i["value"] for i in actionable_ps[:5]]},
+                    points=0.0
+                ))
+        elif prose_ps:
             findings.append(Finding(
                 category="IOC Intelligence",
                 check_name="Suspicious PowerShell Indicator",
-                status="HIGH_RISK",
-                severity="HIGH",
-                title=f"Suspicious PowerShell Commands Detected ({len(ps_iocs)})",
-                explanation="Encoded PowerShell execution, bypass flags, or download commands were extracted.",
-                evidence={"indicators": [i["value"] for i in ps_iocs[:5]]},
-                points=25.0
+                status="INFO",
+                severity="INFO",
+                title=f"PowerShell Command Mention in Document Prose ({len(prose_ps)})",
+                explanation="Text string 'powershell' was noted in passive document text/prose. Excluded from scoring.",
+                evidence={"indicators": [i["value"] for i in prose_ps[:5]]},
+                points=0.0
             ))
 
-        if cmd_iocs:
+        # 2. Command Shell Indicators
+        actionable_cmd = [i for i in cmd_iocs if not is_prose_only(i)]
+        prose_cmd = [i for i in cmd_iocs if is_prose_only(i)]
+
+        if actionable_cmd:
             findings.append(Finding(
                 category="IOC Intelligence",
                 check_name="Suspicious Command Execution",
                 status="SUSPICIOUS",
                 severity="MEDIUM",
-                title=f"Command Shell Indicators Detected ({len(cmd_iocs)})",
-                explanation="System command invocation directives (e.g. cmd.exe, wscript, rundll32) were extracted.",
-                evidence={"indicators": [i["value"] for i in cmd_iocs[:5]]},
+                title=f"Command Shell Directive Detected ({len(actionable_cmd)})",
+                explanation="System command invocation directive (e.g. cmd.exe /c, wscript.shell) located in script or macro.",
+                evidence={"indicators": [i["value"] for i in actionable_cmd[:5]]},
                 points=15.0
             ))
+        elif prose_cmd:
+            findings.append(Finding(
+                category="IOC Intelligence",
+                check_name="Suspicious Command Execution",
+                status="INFO",
+                severity="INFO",
+                title=f"Command Shell Reference in Document Prose ({len(prose_cmd)})",
+                explanation="Command shell keyword extracted from passive document prose. Excluded from scoring.",
+                evidence={"indicators": [i["value"] for i in prose_cmd[:5]]},
+                points=0.0
+            ))
 
-        if reg_iocs:
+        # 3. Registry Persistence Indicators
+        actionable_reg = [i for i in reg_iocs if not is_prose_only(i)]
+        prose_reg = [i for i in reg_iocs if is_prose_only(i)]
+
+        if actionable_reg:
             findings.append(Finding(
                 category="IOC Intelligence",
                 check_name="Registry Persistence Target",
                 status="SUSPICIOUS",
                 severity="LOW",
-                title=f"Registry Paths Detected ({len(reg_iocs)})",
-                explanation="Windows Registry keys associated with system configuration or persistence were extracted.",
-                evidence={"indicators": [i["value"] for i in reg_iocs[:5]]},
+                title=f"Registry Persistence Paths Detected ({len(actionable_reg)})",
+                explanation="Windows Registry persistence keys extracted from script or binary.",
+                evidence={"indicators": [i["value"] for i in actionable_reg[:5]]},
                 points=10.0
             ))
+        elif prose_reg:
+            findings.append(Finding(
+                category="IOC Intelligence",
+                check_name="Registry Persistence Target",
+                status="INFO",
+                severity="INFO",
+                title=f"Registry Key Mentions in Prose ({len(prose_reg)})",
+                explanation="Registry key names mentioned in passive document prose. Excluded from scoring.",
+                evidence={"indicators": [i["value"] for i in prose_reg[:5]]},
+                points=0.0
+            ))
 
+        # 4. Network URLs (Informational)
         if url_iocs:
             findings.append(Finding(
                 category="IOC Intelligence",

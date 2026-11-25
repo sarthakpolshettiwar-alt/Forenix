@@ -372,6 +372,46 @@ class Module4ReportGenerator:
                 ('RIGHTPADDING', (0, 0), (-1, -1), 4),
             ]))
             elements.append(bt)
+            elements.append(Spacer(1, 6))
+
+        # Why this score (Root-Cause Tier & Location)
+        why_this_score = risk.get("why_this_score", [])
+        if why_this_score:
+            elements.append(Paragraph("<b>Why This Score (Contributing Root Causes):</b>", self.h2_style))
+            w_data = [[
+                Paragraph("<b>Tier</b>", self.body_style),
+                Paragraph("<b>Root Cause / Check</b>", self.body_style),
+                Paragraph("<b>Points</b>", self.body_style),
+                Paragraph("<b>Evidence Location & Corroboration</b>", self.body_style)
+            ]]
+            for w in why_this_score:
+                corr_txt = " [Corroborated]" if w.get("is_corroborated") else " [Uncorroborated]"
+                w_data.append([
+                    Paragraph(f"<b>{esc(w.get('tier', ''))}</b>", self.body_style),
+                    Paragraph(esc(w.get("title", "")), self.body_style),
+                    Paragraph(f"+{w.get('points', 0):.0f}", self.body_style),
+                    Paragraph(f"{esc(str(w.get('evidence_location', '')))}{corr_txt}", self.body_style)
+                ])
+            wt = Table(w_data, colWidths=[1.0 * inch, 2.5 * inch, 0.7 * inch, 3.0 * inch])
+            wt.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#e0e7ff")),
+                ('BOX', (0, 0), (-1, -1), 0.5, self.c_border),
+                ('INNERGRID', (0, 0), (-1, -1), 0.5, self.c_border),
+                ('TOPPADDING', (0, 0), (-1, -1), 3),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+                ('LEFTPADDING', (0, 0), (-1, -1), 4),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            elements.append(wt)
+            elements.append(Spacer(1, 6))
+
+        # Why not higher (Ignored / Informational Signals)
+        why_not_higher = risk.get("why_not_higher", [])
+        if why_not_higher:
+            elements.append(Paragraph("<b>Why Not Higher (Ignored & Unscored Signals):</b>", self.h2_style))
+            for item in why_not_higher[:6]:
+                elements.append(Paragraph(f"&bull; <b>{esc(item.get('signal', ''))}:</b> {esc(item.get('reason', ''))}", self.disclaimer_style))
+            elements.append(Spacer(1, 4))
 
         elements.append(Paragraph(f"<i>* {RISK_WEIGHTS_DISCLAIMER}</i>", self.disclaimer_style))
         elements.append(Spacer(1, 8))
@@ -382,7 +422,7 @@ class Module4ReportGenerator:
         elements.append(Paragraph("3. Executive Forensic Findings Summary", self.h1_style))
 
         findings = self.result.get("findings", [])
-        notable = [f for f in findings if f.get("status") in {"HIGH_RISK", "SUSPICIOUS"} or f.get("points", 0) > 0]
+        notable = [f for f in findings if (f.get("status") in {"HIGH_RISK", "SUSPICIOUS"} or f.get("points", 0) > 0) and f.get("category") != "Entropy Analysis"]
 
         if not notable:
             elements.append(Paragraph("No critical high-risk or suspicious flags triggered during static inspection.", self.body_style))
@@ -452,7 +492,7 @@ class Module4ReportGenerator:
             ],
             [
                 Paragraph("<b>Shannon Entropy:</b>", self.body_style),
-                Paragraph(f"<b>{entropy_val:.3f} bits/byte</b> (Scale: 0.0 - 8.0)", self.body_style),
+                Paragraph(f"<b>{entropy_val:.3f} bits/byte</b> (Unscored Informational Metric)", self.body_style),
                 Paragraph("<b>Interpretation:</b>", self.body_style),
                 Paragraph(esc(entropy_interp), self.body_style)
             ]
@@ -786,9 +826,9 @@ class Module4ReportGenerator:
 
         elements.append(Paragraph("11. External Threat Intelligence Enrichment", self.h1_style))
 
-        if status == "NOT_CONFIGURED":
+        if status in ("NOT_CONFIGURED", "NOT AVAILABLE", "UNAVAILABLE"):
             elements.append(Paragraph(
-                "Threat intelligence enrichment is not configured. Local static forensic analysis remains authoritative and uncompromised.",
+                f"Consensus Verdict: <b>NOT AVAILABLE</b> &bull; Status: <b>{esc(status)}</b> &bull; Summary: {esc(ti.get('summary', 'Threat intelligence enrichment was NOT AVAILABLE. Local static forensic analysis remains authoritative.'))}",
                 self.body_style
             ))
             elements.append(Spacer(1, 8))

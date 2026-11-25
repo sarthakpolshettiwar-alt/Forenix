@@ -111,12 +111,12 @@ class ThreatIntelManager:
         # If no threat intelligence providers are configured, exit gracefully
         if not configured_providers:
             return {
-                "status": "NOT_CONFIGURED",
+                "status": "NOT AVAILABLE",
                 "configured_providers": [],
                 "total_lookups": 0,
                 "results": [],
-                "verdict": "NOT_CONFIGURED",
-                "summary": "Threat intelligence enrichment is not configured. Static forensic analysis remains available.",
+                "verdict": "NOT AVAILABLE",
+                "summary": "External threat intelligence was NOT AVAILABLE (API keys unconfigured). Local forensic inspection remains authoritative.",
                 "findings": []
             }
 
@@ -211,11 +211,12 @@ class ThreatIntelManager:
             consensus_verdict = "SUSPICIOUS"
             summary = "Threat intelligence services reported suspicious reputation or elevated abuse scores."
         elif has_clean:
-            consensus_verdict = "CLEAN"
-            summary = "Queried threat intelligence databases reported known clean reputation."
+            clean_providers = sorted(list({r.get('provider', 'provider') for r in enriched_results if r.get('verdict') == 'CLEAN'}))
+            consensus_verdict = "NO_DETECTIONS"
+            summary = f"No detections reported by {', '.join(clean_providers)} (does not establish verified clean status)."
         elif not verdicts:
-            consensus_verdict = "UNAVAILABLE"
-            summary = "External threat intelligence was unavailable or timed out."
+            consensus_verdict = "NOT AVAILABLE"
+            summary = "External threat intelligence was NOT AVAILABLE (providers timed out, rate limited, or unreachable)."
 
         # 4. Generate Normalized Findings
         findings: List[Finding] = []

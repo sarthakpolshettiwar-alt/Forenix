@@ -140,6 +140,10 @@ def identify_file_type(file_path: str, original_filename: str) -> Dict[str, Any]
             is_mismatch = False
         elif declared_ext in ('.htm', '.html') and detected_ext in ('.htm', '.html'):
             is_mismatch = False
+        elif declared_ext in ('.exe', '.dll', '.sys', '.scr', '.cpl', '.ocx', '.drv') and detected_ext in ('.exe', '.dll', '.sys', '.scr', '.cpl', '.ocx', '.drv'):
+            is_mismatch = False
+        elif declared_ext in ('.txt', '.md', '.log', '.csv', '.json', '.xml', '.yaml', '.yml', '.py', '.ps1', '.bat', '.sh', '.html') and detected_ext in ('.txt', '.md', '.log', '.csv', '.json', '.xml', '.yaml', '.yml', '.py', '.ps1', '.bat', '.sh', '.html'):
+            is_mismatch = False
         else:
             is_mismatch = True
             mismatch_details = (

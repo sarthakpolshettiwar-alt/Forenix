@@ -30,13 +30,14 @@ rule FORENIX_PROCESS_INJECTION_STRINGS {
         description = "Detects combinations of API references indicative of remote process memory injection."
         points = 30
     strings:
+        $mz = "MZ"
         $va = "VirtualAllocEx" ascii wide
         $wpm = "WriteProcessMemory" ascii wide
         $crt = "CreateRemoteThread" ascii wide
         $nt1 = "NtCreateThreadEx" ascii wide
         $nt2 = "NtWriteVirtualMemory" ascii wide
     condition:
-        ($va and $wpm) or $crt or $nt1 or $nt2
+        $mz at 0 and (($va and $wpm) or $crt or $nt1 or $nt2)
 }
 
 rule FORENIX_EMBEDDED_EXECUTABLE_IN_STREAM {
@@ -45,11 +46,11 @@ rule FORENIX_EMBEDDED_EXECUTABLE_IN_STREAM {
         name = "Embedded Portable Executable (MZ Header) Signature"
         category = "Embedded Payload"
         severity = "MEDIUM"
-        description = "Detects DOS executable header and standard DOS stub string embedded in data stream."
+        description = "Detects DOS executable header and standard DOS stub string embedded inside non-executable container."
         points = 25
     strings:
         $mz = "MZ"
         $dos_stub = "This program cannot be run in DOS mode" ascii
     condition:
-        $mz at 0 or $dos_stub
+        $dos_stub and not ($mz at 0)
 }

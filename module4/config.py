@@ -109,8 +109,8 @@ RISK_WEIGHTS_DISCLAIMER = (
 
 # Severity score thresholds (0 - 100 clamped)
 SEVERITY_THRESHOLDS = {
-    "HIGH_RISK": 75,
-    "SUSPICIOUS": 50,
+    "HIGH_RISK": 70,
+    "SUSPICIOUS": 40,
     "MODERATE": 20,
     "LOW": 0
 }

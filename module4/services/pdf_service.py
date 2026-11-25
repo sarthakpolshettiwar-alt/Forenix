@@ -22,15 +22,11 @@ from ..models.finding import Finding
 
 logger = logging.getLogger(__name__)
 
-# Patterns for static structural and content inspection
-RE_JS_ACTION = re.compile(r'/(?:JavaScript|JS)\b', re.IGNORECASE)
-RE_OPEN_ACTION = re.compile(r'/OpenAction\b')
-RE_AA_ACTION = re.compile(r'/AA\b')
-RE_LAUNCH_ACTION = re.compile(r'/Launch\b')
-RE_URI_ACTION = re.compile(r'/URI\s*\(([^)]+)\)', re.IGNORECASE)
-RE_GOTO_R = re.compile(r'/GoToR\b')
-RE_SUBMIT_FORM = re.compile(r'/SubmitForm\b')
-RE_XFA = re.compile(r'/XFA\b')
+DANGEROUS_LAUNCH_COMMANDS = {
+    "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "wscript", "cscript",
+    "calc", "calc.exe", "mshta", "rundll32", "regsvr32", "certutil", "bitsadmin"
+}
+
 RE_URL = re.compile(
     r'(?:https?|ftp|file)://[a-zA-Z0-9][-a-zA-Z0-9@:%._\+~#=]{1,256}'
     r'(?::\d{1,5})?'
@@ -53,7 +49,8 @@ def is_pdf_file(file_path: str) -> bool:
 
 def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, Any], List[Finding]]:
     """
-    Performs comprehensive static structural analysis of a PDF document.
+    Performs comprehensive static structural analysis of a PDF document using
+    low-level object graph inspection. Excludes rendered page text from action scoring.
     Returns:
         Tuple of (pdf_data_dict, findings_list)
     """
@@ -63,16 +60,13 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
     if not is_pdf_file(file_path):
         return {"is_pdf": False}, findings
 
-    # Read up to MAX_ANALYSIS_FILE_SIZE for defensive raw stream regex audits
+    # Read raw bytes for incremental update object parsing
     try:
         with open(file_path, "rb") as f_raw:
             raw_bytes = f_raw.read(min(file_size, MAX_ANALYSIS_FILE_SIZE))
     except Exception:
         raw_bytes = b""
 
-    raw_str = raw_bytes.decode("latin1", errors="ignore")
-
-    # Defensive PyMuPDF loading
     try:
         doc = pymupdf.open(file_path)
     except Exception as err:
@@ -83,7 +77,8 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
             severity="MEDIUM",
             title="Malformed or Corrupted PDF Structure",
             explanation=f"Static parser encountered malformed or damaged PDF objects: {str(err)}",
-            evidence={"filename": original_filename, "error": str(err)}
+            evidence={"filename": original_filename, "error": str(err)},
+            points=0.0
         ))
         return {
             "is_pdf": True,
@@ -99,7 +94,6 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
         pdf_format = meta.get("format", "PDF")
         is_encrypted = doc.is_encrypted
 
-        # Sanitize metadata fields
         title = meta.get("title", "") or ""
         author = meta.get("author", "") or ""
         subject = meta.get("subject", "") or ""
@@ -124,48 +118,29 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                 "is_encrypted": is_encrypted,
                 "producer": producer[:80] if producer else "None",
                 "creator": creator[:80] if creator else "None"
-            }
+            },
+            points=0.0
         ))
 
         # 2. Tracking structures for static features
         extracted_urls: Set[str] = set()
-        launch_targets: List[str] = []
         extracted_page_texts: List[str] = []
         decompressed_stream_samples: List[str] = []
         js_snippets: List[str] = []
+        launch_targets: List[str] = []
 
-        js_detected = False
-        has_open_action = False
-        has_launch_action = False
-        has_aa_action = False
-        has_gotor_action = False
-        has_submit_form = False
-        has_xfa = False
-
-        # 3. Page-Level Inspection (Passive text, links, annotations)
+        # 3. Page-Level Inspection (Passive text & links ONLY, NEVER scores action findings)
         for page_idx in range(min(page_count, PDF_MAX_PAGES)):
             try:
                 page = doc[page_idx]
-
-                # Extract page text passively (without dynamic execution)
                 p_text = page.get_text() or ""
                 if p_text.strip():
                     extracted_page_texts.append(p_text[:8192])
-                    # Scan page text for URLs
                     for m in RE_URL.finditer(p_text):
                         clean_uri = m.group(0).strip().rstrip(".,;:)>\"'")
                         if clean_uri.startswith(("http://", "https://", "ftp://", "file://", "mailto:")):
                             extracted_urls.add(clean_uri)
 
-                    # Text-based indicators
-                    if RE_JS_ACTION.search(p_text):
-                        js_detected = True
-                    if RE_LAUNCH_ACTION.search(p_text):
-                        has_launch_action = True
-                    if RE_OPEN_ACTION.search(p_text):
-                        has_open_action = True
-
-                # Link annotations on page
                 for link in page.get_links():
                     uri = link.get("uri")
                     if uri and isinstance(uri, str):
@@ -177,162 +152,188 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                         target_clean = file_dest.strip()
                         if target_clean and target_clean not in launch_targets:
                             launch_targets.append(target_clean)
-                            has_launch_action = True
             except Exception:
                 pass
 
-        # 4. Catalog-Level Inspection
+        # 4. Indirect Objects Dictionary Gathering (PyMuPDF xrefs + Incremental Appends)
+        all_obj_strings: Dict[int, str] = {}
+        for x in range(1, min(doc.xref_length(), 5000)):
+            try:
+                o_str = doc.xref_object(x) or ""
+                if o_str:
+                    all_obj_strings[x] = o_str
+            except Exception:
+                pass
+
+        # Parse any incremental or appended indirect objects from raw byte stream
+        raw_obj_pattern = re.compile(rb'(\d+)\s+(\d+)\s+obj\s*(<<.*?>>)', re.DOTALL)
+        for m in raw_obj_pattern.finditer(raw_bytes):
+            try:
+                num = int(m.group(1))
+                obj_dict_str = m.group(3).decode('latin1', errors='replace')
+                if num not in all_obj_strings:
+                    all_obj_strings[num] = obj_dict_str
+            except Exception:
+                pass
+
+        # 5. Catalog-Level Inspection (True structural OpenAction / AA / Names)
+        cat_xref = doc.pdf_catalog()
+        cat_obj = doc.xref_object(cat_xref) if cat_xref else ""
+        if not cat_obj and 1 in all_obj_strings:
+            cat_obj = all_obj_strings[1]
+
+        cat_keys = doc.xref_get_keys(cat_xref) if cat_xref else []
+        
+        has_open_action = False
+        open_action_target_xref: Optional[int] = None
+        open_action_chain: Optional[str] = None
+        
+        # Check /OpenAction in Catalog
+        m_oa = re.search(r'/OpenAction\s+(\d+)\s+0\s+R', cat_obj)
+        if m_oa:
+            has_open_action = True
+            open_action_target_xref = int(m_oa.group(1))
+        elif "OpenAction" in cat_keys or "/OpenAction" in cat_obj:
+            has_open_action = True
+        else:
+            for o_str in all_obj_strings.values():
+                if "/OpenAction" in o_str:
+                    has_open_action = True
+                    m_oa_app = re.search(r'/OpenAction\s+(\d+)\s+0\s+R', o_str)
+                    if m_oa_app:
+                        open_action_target_xref = int(m_oa_app.group(1))
+                    break
+
+        # Check /AA (Additional Actions) in Catalog or any Page / Annotation object
+        has_aa_action = bool("AA" in cat_keys or "/AA" in cat_obj or any("/AA" in o for o in all_obj_strings.values()))
+        has_xfa = ("XFA" in cat_keys or "/XFA" in cat_obj)
+
+        # 6. Structural Action Dictionaries Walk
+        structural_launch: List[Dict[str, Any]] = []
+        structural_js: List[Dict[str, Any]] = []
+        has_gotor_action = False
+        has_submit_form = False
+        hex_obfuscation = False
+
+        for xref_id, obj_str in all_obj_strings.items():
+            # Check for hex-escaped name obfuscation (e.g. /#4A#53 or /#4F#70#65#6E#41#63#74#69#6F#6E)
+            if re.search(r'/#4[A-Fa-f0-9]|/#5[A-Fa-f0-9]', obj_str):
+                hex_obfuscation = True
+
+            # Launch Action Detection
+            if "/S /Launch" in obj_str or ("/Launch" in obj_str and ("/Type /Action" in obj_str or "/Action" in obj_str)):
+                targets: List[str] = []
+                for fm in re.findall(r'/F\s*(?:\(([^)]+)\)|<<.*?/F\s*\(([^)]+)\).*?>>)', obj_str):
+                    tgt = (fm[0] or fm[1]).strip()
+                    if tgt and tgt not in targets:
+                        targets.append(tgt)
+                for pm in re.findall(r'/P\s*\(([^)]+)\)', obj_str):
+                    tgt = pm.strip()
+                    if tgt and tgt not in targets:
+                        targets.append(tgt)
+
+                is_exe_target = any(
+                    any(t.lower().endswith(ext) for ext in EXECUTABLE_EXTENSIONS)
+                    or any(cmd in t.lower() for cmd in DANGEROUS_LAUNCH_COMMANDS)
+                    for t in targets
+                )
+                for t in targets:
+                    if t not in launch_targets:
+                        launch_targets.append(t)
+
+                structural_launch.append({
+                    "xref": xref_id,
+                    "targets": targets,
+                    "is_executable": is_exe_target
+                })
+
+            # JavaScript Action Detection
+            if "/S /JavaScript" in obj_str or ("/JavaScript" in obj_str or "/JS" in obj_str) and ("/Type /Action" in obj_str or "/Action" in obj_str):
+                js_code = ""
+                m_js = re.search(r'/JS\s*\((.*?)\)', obj_str, re.DOTALL)
+                if m_js:
+                    js_code = m_js.group(1).replace(r'\(', '(').replace(r'\)', ')')
+                
+                # Check for exploitation/obfuscation primitives in the actual JS object
+                primitives: List[str] = []
+                for prim in ["eval", "unescape", "String.fromCharCode", "app.launchURL", "app.alert", "util.printf", "exportDataObject"]:
+                    if prim.lower() in (js_code or obj_str).lower():
+                        primitives.append(prim)
+
+                if js_code and len(js_snippets) < 10:
+                    js_snippets.append(js_code[:PDF_MAX_JS_SNIPPET_LENGTH])
+
+                structural_js.append({
+                    "xref": xref_id,
+                    "code_snippet": js_code[:PDF_MAX_JS_SNIPPET_LENGTH],
+                    "primitives": primitives
+                })
+
+            # URI Action Detection
+            if "/S /URI" in obj_str:
+                for m_u in re.findall(r'/URI\s*\(([^)]+)\)', obj_str):
+                    clean_u = m_u.strip()
+                    if clean_u.startswith(("http://", "https://", "ftp://", "file://", "mailto:")):
+                        extracted_urls.add(clean_u)
+
+            if "/S /GoToR" in obj_str or "/GoToR" in obj_str and "/Action" in obj_str:
+                has_gotor_action = True
+            if "/S /SubmitForm" in obj_str or "/SubmitForm" in obj_str and "/Action" in obj_str:
+                has_submit_form = True
+
+        # 7. Check OpenAction Target Chain
+        if has_open_action and open_action_target_xref:
+            target_obj_str = all_obj_strings.get(open_action_target_xref, "")
+            if "/S /JavaScript" in target_obj_str or "/JavaScript" in target_obj_str or "/JS" in target_obj_str:
+                open_action_chain = "OpenAction -> /S /JavaScript"
+            elif "/S /Launch" in target_obj_str or "/Launch" in target_obj_str:
+                open_action_chain = "OpenAction -> /S /Launch"
+            elif "/S /URI" in target_obj_str or "/URI" in target_obj_str:
+                open_action_chain = "OpenAction -> /S /URI"
+            else:
+                open_action_chain = f"OpenAction -> Object {open_action_target_xref}"
+
+        # 8. Embedded Files Inspection (Magic bytes and extensions)
+        embfile_count = 0
+        embfile_names: List[str] = []
+        embedded_files: List[Dict[str, Any]] = []
+        has_embedded_exe = False
+
         try:
-            cat_xref = doc.pdf_catalog()
-            cat_obj = doc.xref_object(cat_xref) or ""
-            cat_keys = doc.xref_get_keys(cat_xref) or []
-            if "OpenAction" in cat_keys or "/OpenAction" in cat_obj:
-                has_open_action = True
-            if "AA" in cat_keys or "/AA" in cat_obj:
-                has_aa_action = True
-            if "JavaScript" in cat_keys or "/JavaScript" in cat_obj or "JS" in cat_keys or "/JS" in cat_obj:
-                js_detected = True
-            if "Launch" in cat_keys or "/Launch" in cat_obj:
-                has_launch_action = True
-            if "XFA" in cat_keys or "/XFA" in cat_obj:
-                has_xfa = True
+            embfile_count = doc.embfile_count()
+            embfile_names = doc.embfile_names() or []
+            for name in embfile_names:
+                data = doc.embfile_get(name) or b""
+                is_mz = (data[:2] == b"MZ" or data[:4] == b"\x7fELF")
+                ext = os.path.splitext(name)[1].lower()
+                is_exe_ext = ext in EXECUTABLE_EXTENSIONS
+                if is_mz or is_exe_ext:
+                    has_embedded_exe = True
+                embedded_files.append({
+                    "name": name,
+                    "size": len(data),
+                    "is_executable": (is_mz or is_exe_ext)
+                })
         except Exception:
             pass
 
-        # 5. XRef Object Dictionaries & Decompressed Content Streams
-        max_xrefs = min(doc.xref_length(), 5000)
-        for xref in range(1, max_xrefs):
-            try:
-                obj_str = doc.xref_object(xref) or ""
-                keys = doc.xref_get_keys(xref) or []
+        # Also inspect indirect EmbeddedFile stream objects
+        for xref_id, obj_str in all_obj_strings.items():
+            if "/Type /EmbeddedFile" in obj_str or "/Type/EmbeddedFile" in obj_str:
+                try:
+                    s_bytes = doc.xref_stream(xref_id) or b""
+                    if s_bytes[:2] == b"MZ" or s_bytes[:4] == b"\x7fELF":
+                        has_embedded_exe = True
+                        if not embfile_count:
+                            embfile_count = 1
+                            embfile_names.append(f"embedded_payload_obj_{xref_id}.bin")
+                except Exception:
+                    pass
 
-                # A. JavaScript Detection & Snippet Extraction
-                if (
-                    RE_JS_ACTION.search(obj_str)
-                    or "JS" in keys
-                    or "JavaScript" in keys
-                    or "/S /JavaScript" in obj_str
-                ):
-                    js_detected = True
-                    # Attempt reading direct string from key
-                    try:
-                        k_type, k_val = doc.xref_get_key(xref, "JS")
-                        if k_type == "string" and k_val and len(js_snippets) < 10:
-                            js_snippets.append(k_val[:PDF_MAX_JS_SNIPPET_LENGTH])
-                    except Exception:
-                        pass
-                    # Attempt regex matching in dictionary
-                    js_match = re.search(r'/JS\s*\((.*?)\)', obj_str, re.DOTALL)
-                    if js_match and len(js_snippets) < 10:
-                        snip = js_match.group(1).replace(r'\(', '(').replace(r'\)', ')')
-                        if snip and snip not in js_snippets:
-                            js_snippets.append(snip[:PDF_MAX_JS_SNIPPET_LENGTH])
-
-                # B. OpenAction Directive
-                if RE_OPEN_ACTION.search(obj_str) or "OpenAction" in keys:
-                    has_open_action = True
-
-                # C. Launch Action Directive
-                if RE_LAUNCH_ACTION.search(obj_str) or "Launch" in keys or "/S /Launch" in obj_str:
-                    has_launch_action = True
-                    # Extract target application or parameters: /F (...) or /P (...)
-                    for fm in re.findall(r'/F\s*\(([^)]+)\)', obj_str):
-                        clean_fm = fm.strip()
-                        if clean_fm and clean_fm not in launch_targets:
-                            launch_targets.append(clean_fm)
-                    for pm in re.findall(r'/P\s*\(([^)]+)\)', obj_str):
-                        clean_pm = pm.strip()
-                        if clean_pm and clean_pm not in launch_targets:
-                            launch_targets.append(clean_pm)
-
-                # D. Additional Actions (/AA)
-                if RE_AA_ACTION.search(obj_str) or "AA" in keys:
-                    has_aa_action = True
-
-                # E. Remote GoTo (/GoToR)
-                if RE_GOTO_R.search(obj_str) or "GoToR" in keys or "/S /GoToR" in obj_str:
-                    has_gotor_action = True
-
-                # F. Form Submission (/SubmitForm)
-                if RE_SUBMIT_FORM.search(obj_str) or "SubmitForm" in keys or "/S /SubmitForm" in obj_str:
-                    has_submit_form = True
-
-                # G. XML Forms Architecture (/XFA)
-                if RE_XFA.search(obj_str) or "XFA" in keys:
-                    has_xfa = True
-
-                # H. URI Objects in Dictionary
-                for m in RE_URI_ACTION.finditer(obj_str):
-                    clean_uri = m.group(1).strip()
-                    if clean_uri.startswith(("http://", "https://", "ftp://", "file://", "mailto:")):
-                        extracted_urls.add(clean_uri)
-
-                # I. Decompressed Stream Inspection
-                if doc.xref_is_stream(xref):
-                    try:
-                        s_bytes = doc.xref_stream(xref)
-                        if s_bytes:
-                            s_sample = s_bytes.decode("latin1", errors="ignore")
-                            if len(decompressed_stream_samples) < 50:
-                                decompressed_stream_samples.append(s_sample[:2048])
-
-                            # Detect JavaScript in stream
-                            if (
-                                RE_JS_ACTION.search(s_sample)
-                                or b"app.launchURL" in s_bytes
-                                or b"util.printf" in s_bytes
-                                or b"app.alert" in s_bytes
-                                or b"eval\x28" in s_bytes
-                            ):
-                                js_detected = True
-                                if len(js_snippets) < 10:
-                                    js_snippets.append(s_sample[:PDF_MAX_JS_SNIPPET_LENGTH])
-
-                            if RE_LAUNCH_ACTION.search(s_sample):
-                                has_launch_action = True
-                            if RE_OPEN_ACTION.search(s_sample):
-                                has_open_action = True
-
-                            # Extract URLs from decompressed stream
-                            for m in RE_URL.finditer(s_sample):
-                                clean_uri = m.group(0).strip().rstrip(".,;:)>\"'")
-                                if clean_uri.startswith(("http://", "https://", "ftp://", "file://", "mailto:")):
-                                    extracted_urls.add(clean_uri)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-
-        # 6. Defensive Fallback: Raw Stream Regex Audits
-        if RE_JS_ACTION.search(raw_str):
-            js_detected = True
-        if RE_OPEN_ACTION.search(raw_str):
-            has_open_action = True
-        if RE_LAUNCH_ACTION.search(raw_str):
-            has_launch_action = True
-        if RE_AA_ACTION.search(raw_str):
-            has_aa_action = True
-        if RE_GOTO_R.search(raw_str):
-            has_gotor_action = True
-        if RE_SUBMIT_FORM.search(raw_str):
-            has_submit_form = True
-        if RE_XFA.search(raw_str):
-            has_xfa = True
-
-        for m in RE_URI_ACTION.finditer(raw_str):
-            clean_uri = m.group(1).strip()
-            if clean_uri.startswith(("http://", "https://", "ftp://", "file://", "mailto:")):
-                extracted_urls.add(clean_uri)
-
-        # 7. Extract URLs from any captured JavaScript snippets
-        for snip in js_snippets:
-            for m in RE_URL.finditer(snip):
-                clean_uri = m.group(0).strip().rstrip(".,;:)>\"'")
-                if clean_uri.startswith(("http://", "https://", "ftp://", "file://", "mailto:")):
-                    extracted_urls.add(clean_uri)
-
+        # -----------------------------------------------------------------
+        # 9. Tiered Findings Assembly
+        # -----------------------------------------------------------------
         url_list = sorted(list(extracted_urls))[:PDF_MAX_EXTRACTED_URLS]
-
         if url_list:
             findings.append(Finding(
                 category="PDF Analysis",
@@ -340,69 +341,136 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                 status="INFO",
                 severity="LOW",
                 title=f"External URLs Extracted ({len(url_list)})",
-                explanation=(
-                    f"Document contains {len(url_list)} external URI link(s) or web destinations. "
-                    "Notice: Links are stored as indicators only; no remote connections were initiated."
-                ),
+                explanation=f"Document contains {len(url_list)} external URI link(s) or web destinations. Informational only.",
                 evidence={"extracted_urls": url_list[:15]},
-                points=5.0
+                points=0.0
             ))
 
-        # 8. JavaScript Finding
-        if js_detected:
+        # A. STRONG: Auto-action execution chain
+        if open_action_chain and ("/S /JavaScript" in open_action_chain or "/S /Launch" in open_action_chain):
             findings.append(Finding(
                 category="PDF Analysis",
-                check_name="JavaScript Detection",
-                status="SUSPICIOUS",
-                severity="MEDIUM",
-                title="Embedded JavaScript Detected in PDF",
+                check_name="OpenAction Auto-Execution Chain",
+                status="HIGH_RISK",
+                severity="HIGH",
+                title=f"Automatic Action Execution Chain: {open_action_chain}",
                 explanation=(
-                    "The PDF document contains embedded JavaScript objects or action handlers. "
-                    "While sometimes utilized in dynamic forms, embedded JavaScript is a common vector "
-                    "for client-side exploitation, environment fingerprinting, and malicious redirection."
+                    f"Catalog /OpenAction references action object {open_action_target_xref} configuring "
+                    "automatic execution immediately upon document opening."
                 ),
-                evidence={
-                    "js_detected": True,
-                    "snippets_count": len(js_snippets),
-                    "preview": js_snippets[0][:200] if js_snippets else "Obfuscated / Action Reference"
-                },
-                points=25.0
+                evidence={"chain": open_action_chain, "target_xref": open_action_target_xref},
+                points=35.0
             ))
-
-        # 9. Action Directives Findings
-        if has_open_action:
+        elif has_open_action:
             findings.append(Finding(
                 category="PDF Analysis",
                 check_name="OpenAction Directive",
-                status="SUSPICIOUS",
-                severity="MEDIUM",
-                title="Automatic OpenAction Detected",
-                explanation=(
-                    "Document defines an OpenAction directive that executes automatically upon opening. "
-                    "Frequently paired with JavaScript or navigation actions to bypass user confirmation."
-                ),
+                status="INFO",
+                severity="LOW",
+                title="PDF OpenAction View Destination",
+                explanation="Catalog contains an /OpenAction directive targeting a standard page view or coordinate.",
                 evidence={"action_type": "/OpenAction"},
-                points=15.0
+                points=0.0
             ))
 
-        if has_launch_action:
+        # B. STRONG / MEDIUM: Launch Action Directive
+        if structural_launch:
+            has_exe_launch = any(la["is_executable"] for la in structural_launch)
+            if has_exe_launch:
+                findings.append(Finding(
+                    category="PDF Analysis",
+                    check_name="Launch Action",
+                    status="HIGH_RISK",
+                    severity="HIGH",
+                    title="Launch Action Directive Targeting Executable Command",
+                    explanation=f"PDF defines /Launch action targeting operating system executable: {launch_targets[:3]}",
+                    evidence={"targets": launch_targets[:5], "launch_objects": len(structural_launch)},
+                    points=35.0
+                ))
+            else:
+                findings.append(Finding(
+                    category="PDF Analysis",
+                    check_name="Launch Action",
+                    status="SUSPICIOUS",
+                    severity="MEDIUM",
+                    title="Launch Action Directive Present",
+                    explanation=f"Document contains a structural /Launch action directive.",
+                    evidence={"targets": launch_targets[:5], "launch_objects": len(structural_launch)},
+                    points=15.0
+                ))
+
+        # C. STRONG / MEDIUM: JavaScript Action
+        if structural_js:
+            has_chained_js = any(open_action_target_xref == js["xref"] for js in structural_js)
+            has_primitives = any(len(js["primitives"]) >= 2 for js in structural_js)
+            if has_chained_js or has_primitives:
+                findings.append(Finding(
+                    category="PDF Analysis",
+                    check_name="JavaScript Detection",
+                    status="HIGH_RISK",
+                    severity="HIGH",
+                    title="Active / Obfuscated JavaScript Execution Object",
+                    explanation="PDF defines a structural /JavaScript action paired with auto-execution or dynamic primitives.",
+                    evidence={
+                        "js_objects_count": len(structural_js),
+                        "primitives": structural_js[0]["primitives"] if structural_js else [],
+                        "preview": js_snippets[0][:150] if js_snippets else "Obfuscated / Action Reference"
+                    },
+                    points=30.0
+                ))
+            else:
+                findings.append(Finding(
+                    category="PDF Analysis",
+                    check_name="JavaScript Detection",
+                    status="HIGH_RISK",
+                    severity="HIGH",
+                    title="Embedded JavaScript Action Object Present",
+                    explanation="PDF object contains a structural /JavaScript action definition in its indirect object graph.",
+                    evidence={
+                        "js_objects_count": len(structural_js),
+                        "preview": js_snippets[0][:150] if js_snippets else "Action Reference"
+                    },
+                    points=35.0
+                ))
+
+        # D. STRONG: Embedded Executable
+        if has_embedded_exe:
             findings.append(Finding(
                 category="PDF Analysis",
-                check_name="Launch Action",
+                check_name="Embedded Executable",
                 status="HIGH_RISK",
                 severity="HIGH",
-                title="Launch Action Directive Detected",
-                explanation=(
-                    "Document contains a /Launch action directive capable of requesting the host operating "
-                    "system to spawn external programs or command line processes."
-                ),
-                evidence={
-                    "action_type": "/Launch",
-                    "launch_targets": launch_targets[:5]
-                },
-                points=35.0
+                title=f"Embedded Executable Binary Inside PDF ({embfile_count} File(s))",
+                explanation="PDF contains an embedded file attachment with executable magic bytes (MZ/ELF) or executable extension.",
+                evidence={"embedded_files": [e["name"] for e in embedded_files if e.get("is_executable")]},
+                points=40.0
+            ))
+        elif embfile_count > 0:
+            findings.append(Finding(
+                category="PDF Analysis",
+                check_name="Embedded Files",
+                status="INFO",
+                severity="LOW",
+                title=f"Embedded Document Attachments ({embfile_count})",
+                explanation=f"PDF package contains {embfile_count} standard document attachment(s).",
+                evidence={"embedded_files": [e["name"] for e in embedded_files]},
+                points=0.0
             ))
 
+        # E. MEDIUM: Hex Name Obfuscation
+        if hex_obfuscation:
+            findings.append(Finding(
+                category="PDF Analysis",
+                check_name="PDF Obfuscation",
+                status="SUSPICIOUS",
+                severity="MEDIUM",
+                title="Hex-Escaped PDF Name Obfuscation Detected",
+                explanation="PDF object names utilize hex-encoded escape sequences (e.g. /#4A#53) commonly used to evade static filters.",
+                evidence={"obfuscation": "hex_escaped_names"},
+                points=10.0
+            ))
+
+        # F. INFORMATIONAL: Other action types
         if has_aa_action:
             findings.append(Finding(
                 category="PDF Analysis",
@@ -412,7 +480,7 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                 title="Additional Actions (/AA) Handlers Present",
                 explanation="Document contains event-driven action triggers tied to viewer interactions.",
                 evidence={"action_type": "/AA"},
-                points=5.0
+                points=0.0
             ))
 
         if has_gotor_action:
@@ -422,7 +490,7 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                 status="SUSPICIOUS",
                 severity="LOW",
                 title="Remote GoTo Action (GoToR) Detected",
-                explanation="Document defines a /GoToR action targeting an external file or remote destination.",
+                explanation="Document defines a /GoToR action targeting an external file destination.",
                 evidence={"action_type": "/GoToR"},
                 points=10.0
             ))
@@ -431,12 +499,12 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
             findings.append(Finding(
                 category="PDF Analysis",
                 check_name="Form Submission Action",
-                status="SUSPICIOUS",
+                status="INFO",
                 severity="LOW",
-                title="SubmitForm Action Detected",
-                explanation="Document includes directives to transmit form field data to an external destination.",
+                title="SubmitForm Action Present",
+                explanation="Document includes directives to transmit form field data.",
                 evidence={"action_type": "/SubmitForm"},
-                points=10.0
+                points=0.0
             ))
 
         if has_xfa:
@@ -448,68 +516,13 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                 title="XML Forms Architecture (XFA) Present",
                 explanation="Document utilizes dynamic XFA form structures, which increase parser attack surface.",
                 evidence={"action_type": "/XFA"},
-                points=5.0
+                points=0.0
             ))
 
-        # 10. Embedded Files Analysis
-        embfile_count = 0
-        embfile_names: List[str] = []
-        embedded_files: List[Dict[str, Any]] = []
-        has_embedded_exe = False
+        # 10. Assemble Result Dictionary (Preserves full backward compatibility)
+        has_js_bool = bool(structural_js)
+        has_launch_bool = bool(structural_launch)
 
-        try:
-            embfile_count = doc.embfile_count()
-            embfile_names = doc.embfile_names() or []
-            for name in embfile_names:
-                try:
-                    info = doc.embfile_info(name)
-                    size = info.get("size", 0) if isinstance(info, dict) else 0
-                    xref = info.get("xref", 0) if isinstance(info, dict) else 0
-                except Exception:
-                    size = 0
-                    xref = 0
-                embedded_files.append({
-                    "name": name,
-                    "size": size,
-                    "xref": xref
-                })
-        except Exception:
-            pass
-
-        # Inspect embedded file names
-        for fname in embfile_names:
-            ext = os.path.splitext(fname)[1].lower()
-            if ext in EXECUTABLE_EXTENSIONS:
-                has_embedded_exe = True
-
-        if embfile_count > 0:
-            if has_embedded_exe:
-                findings.append(Finding(
-                    category="PDF Analysis",
-                    check_name="Embedded Executable",
-                    status="HIGH_RISK",
-                    severity="HIGH",
-                    title=f"Embedded Executable File in PDF ({embfile_count} File(s))",
-                    explanation=(
-                        f"PDF contains {embfile_count} embedded file attachment(s), including an executable extension. "
-                        "Embedded executables represent high-risk dropper payloads."
-                    ),
-                    evidence={"embedded_files": embfile_names},
-                    points=40.0
-                ))
-            else:
-                findings.append(Finding(
-                    category="PDF Analysis",
-                    check_name="Embedded Files",
-                    status="SUSPICIOUS",
-                    severity="LOW",
-                    title=f"Embedded File Attachments Detected ({embfile_count})",
-                    explanation=f"PDF package contains {embfile_count} embedded attachment file(s).",
-                    evidence={"embedded_files": embfile_names},
-                    points=10.0
-                ))
-
-        # 11. Assemble Comprehensive Result Dictionary
         pdf_result: Dict[str, Any] = {
             "is_pdf": True,
             "format": pdf_format,
@@ -524,16 +537,17 @@ def analyze_pdf_file(file_path: str, original_filename: str) -> Tuple[Dict[str, 
                 "mod_date": mod_date,
                 "subject": subject
             },
-            "has_javascript": js_detected,
-            "javascript_detected": js_detected,
+            "has_javascript": has_js_bool,
+            "javascript_detected": has_js_bool,
             "javascript_snippets_count": len(js_snippets),
             "javascript_snippets": js_snippets,
             "open_action_detected": has_open_action,
             "has_open_action": has_open_action,
-            "launch_action_detected": has_launch_action,
-            "launch_actions_detected": has_launch_action,
-            "has_launch_action": has_launch_action,
-            "launch_actions_count": len(launch_targets) if launch_targets else (1 if has_launch_action else 0),
+            "open_action_chain": open_action_chain,
+            "launch_action_detected": has_launch_bool,
+            "launch_actions_detected": has_launch_bool,
+            "has_launch_action": has_launch_bool,
+            "launch_actions_count": len(launch_targets) if launch_targets else (1 if has_launch_bool else 0),
             "launch_targets": launch_targets,
             "aa_action_detected": has_aa_action,
             "gotor_detected": has_gotor_action,
