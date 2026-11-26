@@ -322,16 +322,24 @@ def remove_all_trusted_devices(user_id):
 
 def delete_user_account(user_id, email):
     conn = get_db_connection()
-    conn.execute('DELETE FROM TrustedDevices WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM Login_Attempts WHERE email = ?', (email,))
-    conn.execute('DELETE FROM PasswordReset WHERE email = ?', (email,))
-    conn.execute('DELETE FROM EmailVerificationToken WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM email_analyses WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM deepfake_analyses WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM malware_scans WHERE user_id = ?', (user_id,))
-    conn.execute('DELETE FROM User WHERE id = ?', (user_id,))
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute('DELETE FROM TrustedDevices WHERE user_id = ?', (user_id,))
+        conn.execute('DELETE FROM Login_Attempts WHERE email = ?', (email,))
+        conn.execute('DELETE FROM PasswordReset WHERE email = ?', (email,))
+        try:
+            conn.execute('DELETE FROM EmailVerificationToken WHERE user_id = ?', (user_id,))
+        except sqlite3.OperationalError:
+            pass
+        conn.execute('DELETE FROM email_analyses WHERE user_id = ?', (user_id,))
+        conn.execute('DELETE FROM deepfake_analyses WHERE user_id = ?', (user_id,))
+        try:
+            conn.execute('DELETE FROM malware_scans WHERE user_id = ?', (user_id,))
+        except sqlite3.OperationalError:
+            pass
+        conn.execute('DELETE FROM User WHERE id = ?', (user_id,))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # --- Email Forensic Analysis Helpers ---
@@ -484,7 +492,7 @@ def list_deepfake_analyses_by_user(user_id: int, db_path: Optional[str] = None) 
         conn = sqlite3.connect(db_path)
         conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        'SELECT id, user_id, filename, sha256, created_at, verdict, calibrated_probability, raw_score, reject_reason, model_version, overall_verdict FROM deepfake_analyses WHERE user_id = ? ORDER BY created_at DESC',
+        'SELECT id, user_id, filename, sha256, created_at, verdict, calibrated_probability, raw_score, reject_reason, model_version, COALESCE(overall_verdict, verdict) AS overall_verdict FROM deepfake_analyses WHERE user_id = ? ORDER BY created_at DESC',
         (user_id,)
     ).fetchall()
     conn.close()
